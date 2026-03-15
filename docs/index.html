@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>树洞 TreeHole — 对着大树说出你不敢发朋友圈的话</title>
+<meta name="description" content="一个为勇闯硅谷的创业者设计的本地日记 app。没有云端，没有社交，只有你和一棵树。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0e0c;
+    --bg2: #111a15;
+    --bg3: #1a261e;
+    --accent: #c4a35a;
+    --accent-dim: #9b8245;
+    --text: #e2ddd5;
+    --text2: #a09a8c;
+    --text3: #5e5a4e;
+    --border: #1f2e23;
+    --font-serif: 'Noto Serif SC', 'Georgia', serif;
+    --font-hand: 'ZCOOL XiaoWei', 'STKaiti', serif;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-serif);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  /* Vignette */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
+    z-index: 9999;
+  }
+
+  /* Fireflies */
+  .firefly {
+    position: fixed;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    animation: fly 8s ease-in-out infinite;
+    z-index: 1;
+  }
+  @keyframes fly {
+    0%, 100% { opacity: 0; transform: translate(0, 0); }
+    20% { opacity: 0.6; }
+    50% { opacity: 0.3; transform: translate(30px, -40px); }
+    80% { opacity: 0.5; }
+  }
+
+  /* Canvas texture */
+  .texture {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='0.65' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    z-index: 2;
+  }
+
+  .container {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 10;
+  }
+
+  /* Hero */
+  .hero {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 80px 24px;
+  }
+
+  .tree-icon {
+    width: 80px;
+    height: 80px;
+    margin-bottom: 32px;
+    opacity: 0.7;
+    animation: sway 6s ease-in-out infinite;
+  }
+  @keyframes sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+
+  .hero h1 {
+    font-family: var(--font-hand);
+    font-size: clamp(2.5rem, 6vw, 4rem);
+    color: var(--accent);
+    margin-bottom: 16px;
+    letter-spacing: 0.1em;
+  }
+
+  .hero .subtitle {
+    font-size: 1.1rem;
+    color: var(--text2);
+    max-width: 480px;
+    margin-bottom: 40px;
+    font-style: italic;
+  }
+
+  .hero blockquote {
+    color: var(--text3);
+    font-size: 0.9rem;
+    border-left: 2px solid var(--accent-dim);
+    padding-left: 16px;
+    margin-bottom: 48px;
+  }
+
+  .download-btn {
+    display: inline-block;
+    padding: 14px 36px;
+    background: var(--accent);
+    color: var(--bg);
+    font-family: var(--font-hand);
+    font-size: 1.1rem;
+    text-decoration: none;
+    border-radius: 12px;
+    transition: all 0.3s;
+    box-shadow: 0 0 30px rgba(196, 163, 90, 0.15);
+  }
+  .download-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 0 50px rgba(196, 163, 90, 0.3);
+  }
+  .download-btn small {
+    display: block;
+    font-size: 0.7rem;
+    opacity: 0.6;
+    margin-top: 4px;
+    font-family: var(--font-serif);
+  }
+
+  .scroll-hint {
+    margin-top: 60px;
+    color: var(--text3);
+    font-size: 0.75rem;
+    animation: bob 2s ease-in-out infinite;
+  }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+
+  /* Sections */
+  section {
+    padding: 80px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  section h2 {
+    font-family: var(--font-hand);
+    font-size: 1.8rem;
+    color: var(--accent);
+    margin-bottom: 40px;
+    text-align: center;
+    letter-spacing: 0.08em;
+  }
+
+  /* Feature cards */
+  .features {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  @media (min-width: 600px) { .features { grid-template-columns: 1fr 1fr; } }
+
+  .feature {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    transition: all 0.3s;
+  }
+  .feature:hover {
+    border-color: var(--accent-dim);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+  }
+  .feature h3 {
+    font-family: var(--font-hand);
+    font-size: 1.15rem;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+  .feature p {
+    color: var(--text2);
+    font-size: 0.88rem;
+    line-height: 1.7;
+  }
+  .feature .icon {
+    font-size: 1.5rem;
+    margin-bottom: 12px;
+    display: block;
+  }
+
+  /* Pipeline */
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 20px;
+  }
+  .pipeline-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .pipeline-step .num {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: bold;
+    flex-shrink: 0;
+  }
+  .pipeline-step .step-text h4 {
+    color: var(--text);
+    font-size: 0.95rem;
+    margin-bottom: 2px;
+  }
+  .pipeline-step .step-text p {
+    color: var(--text2);
+    font-size: 0.82rem;
+  }
+
+  /* Modes table */
+  .modes {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  @media (min-width: 600px) { .modes { grid-template-columns: 1fr 1fr; } }
+
+  .mode-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .mode-card h3 {
+    font-family: var(--font-hand);
+    font-size: 1rem;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .mode-card p {
+    color: var(--text2);
+    font-size: 0.82rem;
+  }
+
+  /* Easter eggs section */
+  .eggs {
+    list-style: none;
+  }
+  .eggs li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text2);
+    font-size: 0.88rem;
+    transition: color 0.3s;
+  }
+  .eggs li:hover { color: var(--text); }
+  .eggs li:last-child { border-bottom: none; }
+
+  /* Tech stack */
+  .tech-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+  }
+  .tech-tag {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 0.82rem;
+    color: var(--text2);
+    transition: all 0.2s;
+  }
+  .tech-tag:hover { border-color: var(--accent-dim); color: var(--text); }
+
+  /* Install */
+  .install-steps {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    margin-bottom: 32px;
+  }
+  .install-steps ol {
+    padding-left: 20px;
+    color: var(--text2);
+    font-size: 0.9rem;
+  }
+  .install-steps li { margin-bottom: 10px; }
+  .install-steps code {
+    background: var(--bg3);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    color: var(--accent);
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 60px 24px;
+    border-top: 1px solid var(--border);
+    color: var(--text3);
+    font-size: 0.8rem;
+  }
+  footer a { color: var(--accent-dim); text-decoration: none; }
+  footer a:hover { color: var(--accent); }
+
+  /* Fade-in animation */
+  .fade-in {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 0.8s, transform 0.8s;
+  }
+  .fade-in.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<div class="texture"></div>
+
+<!-- Fireflies -->
+<script>
+  for (let i = 0; i < 15; i++) {
+    const f = document.createElement('div');
+    f.className = 'firefly';
+    f.style.left = (10 + Math.random() * 80) + '%';
+    f.style.top = (10 + Math.random() * 80) + '%';
+    f.style.animationDelay = (Math.random() * 8) + 's';
+    f.style.animationDuration = (6 + Math.random() * 6) + 's';
+    document.body.appendChild(f);
+  }
+</script>
+
+<!-- Hero -->
+<div class="hero">
+  <svg class="tree-icon" viewBox="0 0 100 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M50 10 C30 25, 15 40, 20 60 C22 68, 30 72, 35 70 C28 80, 25 90, 30 100 C35 108, 45 112, 50 110 C55 112, 65 108, 70 100 C75 90, 72 80, 65 70 C70 72, 78 68, 80 60 C85 40, 70 25, 50 10Z" fill="#1a261e" stroke="#c4a35a" stroke-width="1.5" opacity="0.8"/>
+    <rect x="46" y="100" width="8" height="18" rx="2" fill="#3a2a18" stroke="#c4a35a" stroke-width="0.8" opacity="0.6"/>
+    <circle cx="40" cy="50" r="5" fill="#0a0e0c" stroke="#c4a35a" stroke-width="0.8" opacity="0.5"/>
+  </svg>
+
+  <h1>树 洞</h1>
+  <p class="subtitle">对着大树说出你不敢发朋友圈的话。<br>一个为勇闯硅谷的创业者设计的本地日记 app。</p>
+  <blockquote>"写日记不是为了记录生活，是为了学会对自己诚实。"</blockquote>
+
+  <a href="https://github.com/Lloyd-lei/TreeHole/releases/latest" class="download-btn">
+    下载树洞
+    <small>macOS Apple Silicon · 125MB</small>
+  </a>
+
+  <div class="scroll-hint">↓ 往下看看有什么 ↓</div>
+</div>
+
+<!-- Features -->
+<section>
+  <div class="container fade-in">
+    <h2>功 能</h2>
+    <div class="features">
+      <div class="feature">
+        <span class="icon">📝</span>
+        <h3>书写 · 日记编辑器</h3>
+        <p>打开就写。富文本编辑，Markdown 快捷键，自动保存。每篇日记都是一段只属于你的独白。</p>
+      </div>
+      <div class="feature">
+        <span class="icon">🪞</span>
+        <h3>镜子 · AI 反思</h3>
+        <p>把日记交给 AI，它会像镜子一样反射你的情绪和盲点。不是心灵鸡汤，是灵魂拷问。</p>
+      </div>
+      <div class="feature">
+        <span class="icon">🎨</span>
+        <h3>造梦工坊 · 多模态 AI</h3>
+        <p>语音日记、AI 朗读、心情插画——用声音和画面给你的文字赋予灵魂。</p>
+      </div>
+      <div class="feature">
+        <span class="icon">🎵</span>
+        <h3>配乐 · SomaFM 电台</h3>
+        <p>7 个免费电台频道：ambient / jazz / drone。边写边听，沉浸式创作。</p>
+      </div>
+      <div class="feature">
+        <span class="icon">📅</span>
+        <h3>热力图 · 写作日历</h3>
+        <p>GitHub 风格的绿色格子。哪天写了，哪天偷懒了，一目了然。</p>
+      </div>
+      <div class="feature">
+        <span class="icon">🔐</span>
+        <h3>加密 · 本地守护</h3>
+        <p>AES-256-GCM 加密，密钥存在 macOS 钥匙串。没有云端，数据永远只在你的电脑上。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Pipeline -->
+<section>
+  <div class="container fade-in">
+    <h2>作品集 · 创作 Pipeline</h2>
+    <p style="text-align:center; color:var(--text2); font-size:0.9rem; margin-bottom:32px;">不只是日记——写你的中长篇故事，让 AI 帮你变成电影剧本。</p>
+    <div class="pipeline">
+      <div class="pipeline-step">
+        <div class="num">1</div>
+        <div class="step-text">
+          <h4>Draft · 自由写作</h4>
+          <p>沉浸式写作，用分隔线标记时空转换。不打断灵感。</p>
+        </div>
+      </div>
+      <div class="pipeline-step">
+        <div class="num">2</div>
+        <div class="step-text">
+          <h4>分镜解析</h4>
+          <p>AI 为每个片段生成视觉描述、情绪、镜头语言、配乐建议。你可以逐条编辑。</p>
+        </div>
+      </div>
+      <div class="pipeline-step">
+        <div class="num">3</div>
+        <div class="step-text">
+          <h4>剧本大纲</h4>
+          <p>AI 把分镜转化为好莱坞三幕式剧本。支持 Copilot 逐场改写。</p>
+        </div>
+      </div>
+      <div class="pipeline-step">
+        <div class="num">4</div>
+        <div class="step-text">
+          <h4>Make it a Book</h4>
+          <p>AI 为整部作品生成连环画手帐——配图、配乐、字体，像翻一本真正的书。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Special modes -->
+<section>
+  <div class="container fade-in">
+    <h2>特殊模式</h2>
+    <div class="modes">
+      <div class="mode-card">
+        <h3>🔥 焚烧模式</h3>
+        <p>写完一段话，点火烧掉。文字逐字消失，火花飞溅，灰飞烟灭。烧过的日记只留灰烬。</p>
+      </div>
+      <div class="mode-card">
+        <h3>🌬 一口气模式</h3>
+        <p>限时写作，禁止退格。选 5/10/15 分钟，只能往前，不能回头。</p>
+      </div>
+      <div class="mode-card">
+        <h3>✉️ 未来信件</h3>
+        <p>写给未来的自己。到了日期才能打开。也许你会忘了自己写过什么。</p>
+      </div>
+      <div class="mode-card">
+        <h3>🌙 微醺模式</h3>
+        <p>凌晨自动启用，整个界面微微摇晃。适合深夜 emo 的你。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Easter Eggs -->
+<section>
+  <div class="container fade-in">
+    <h2>彩 蛋</h2>
+    <p style="text-align:center; color:var(--text3); font-size:0.85rem; font-style:italic; margin-bottom:24px;">
+      好的彩蛋不需要被"发现"——它会在你需要的时候出现。
+    </p>
+    <ul class="eggs">
+      <li>🎮 如果你是个 old school gamer… 试试那个经典的"30条命"密码？</li>
+      <li>✍️ 打字打得够快的话，你的文字会着火。字面意义上的。</li>
+      <li>🕳 在日记里打三个点然后等一会儿… 树洞会回应你。</li>
+      <li>🌃 凌晨两三点还在写日记？看看侧边栏底部。</li>
+      <li>🎆 写够一万字的时候，天空会为你绽放。</li>
+      <li>🫨 无聊的时候使劲晃鼠标——你可能会遇见过去的自己。</li>
+      <li>💢 在日记里写"我不行了"或者一些脏话试试。app 比你想象的更懂你。</li>
+      <li>🫧 找到那个隐藏的气球了吗？使劲戳它。戳一百次有惊喜。</li>
+      <li>📬 摇晃未来信件，也许能偷看一眼……</li>
+    </ul>
+  </div>
+</section>
+
+<!-- Tech -->
+<section>
+  <div class="container fade-in">
+    <h2>技术栈</h2>
+    <div class="tech-tags">
+      <span class="tech-tag">Electron 41</span>
+      <span class="tech-tag">React 19</span>
+      <span class="tech-tag">TypeScript 5.9</span>
+      <span class="tech-tag">Vite 7</span>
+      <span class="tech-tag">Tiptap</span>
+      <span class="tech-tag">SQLite</span>
+      <span class="tech-tag">Zustand</span>
+      <span class="tech-tag">Tailwind CSS 4</span>
+      <span class="tech-tag">Framer Motion</span>
+      <span class="tech-tag">OpenAI GPT-5.4</span>
+      <span class="tech-tag">DALL-E / Whisper / TTS</span>
+      <span class="tech-tag">AES-256-GCM</span>
+    </div>
+  </div>
+</section>
+
+<!-- Install -->
+<section>
+  <div class="container fade-in">
+    <h2>安 装</h2>
+    <div class="install-steps">
+      <ol>
+        <li>点击上方按钮或去 <a href="https://github.com/Lloyd-lei/TreeHole/releases/latest" style="color:var(--accent)">GitHub Release</a> 下载 <code>.dmg</code> 文件</li>
+        <li>双击打开，把「树洞 TreeHole」拖到 Applications</li>
+        <li>首次打开会提示「无法验证开发者」—— <strong style="color:var(--text)">右键点击 app → 打开 → 弹窗点"打开"</strong></li>
+        <li>如需 AI 功能，进入设置填入 OpenAI API Key</li>
+      </ol>
+    </div>
+    <div style="text-align:center">
+      <a href="https://github.com/Lloyd-lei/TreeHole/releases/latest" class="download-btn">
+        下载 v0.1.0
+        <small>macOS Apple Silicon · 125MB</small>
+      </a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p style="margin-bottom:8px; font-family:var(--font-hand); font-size:1rem; color:var(--text3);">
+    This is a personal project. Use it, learn from it, vibe with it.
+  </p>
+  <p>Made with 🖤 in Silicon Valley · <a href="https://github.com/Lloyd-lei/TreeHole">GitHub</a></p>
+</footer>
+
+<script>
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+  }, { threshold: 0.15 });
+  document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
+</script>
+
+</body>
+</html>
