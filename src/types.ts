@@ -30,5 +30,8 @@ export type {
   EntryMedia,
   JournalCardData,
   BookPage,
+  BookPanel,
+  BookChapter,
+  VisualStyleGuide,
   JournalBook,
 } from '../shared/types'

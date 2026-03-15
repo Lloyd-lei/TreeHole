@@ -31,6 +31,8 @@ let mainWindow: BrowserWindow | null = null
 let db: DiaryDatabase
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '../build/icon.icns')
+
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -39,6 +41,7 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: '#0a0e0c',
+    icon: iconPath,
     vibrancy: 'under-window',
     visualEffectState: 'active',
     webPreferences: {
@@ -142,9 +145,9 @@ function registerIPCHandlers(): void {
     return provider.analyzeMood(content)
   })
 
-  ipcMain.handle(IPC.AI_CHAT, async (_, messages: any[], config: AIProviderConfig) => {
+  ipcMain.handle(IPC.AI_CHAT, async (_, messages: any[], config: AIProviderConfig, options?: { maxTokens?: number; temperature?: number }) => {
     const provider = createAIProvider(resolveAIConfig(config))
-    return provider.chat(messages)
+    return provider.chat(messages, options)
   })
 
   // ─── Achievements ───────────────────────────────────

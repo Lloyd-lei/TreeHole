@@ -29,6 +29,7 @@ export default function App() {
   const [showOneBreath, setShowOneBreath] = useState(false)
   const [showFutureLetters, setShowFutureLetters] = useState(false)
   const [newAchievements, setNewAchievements] = useState<Achievement[]>([])
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const loadEntries = useDiaryStore((s) => s.loadEntries)
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const drunkModeEnabled = useSettingsStore((s) => s.settings.drunkModeEnabled)
@@ -198,9 +199,13 @@ export default function App() {
           onBurnMode={() => setShowBurnMode(true)}
           onOneBreath={() => setShowOneBreath(true)}
           onFutureLetters={() => setShowFutureLetters(true)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <main className="flex-1 flex flex-col pt-12 overflow-hidden relative z-10">{viewContent}</main>
+        <main className="flex-1 flex flex-col pt-12 overflow-hidden relative z-10">
+          {viewContent}
+        </main>
 
         <StressBalloon />
         <MusicPlayer />

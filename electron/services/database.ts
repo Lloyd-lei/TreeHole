@@ -18,7 +18,7 @@ import type {
 } from '../../shared/types'
 import { encrypt, decrypt, isEncryptionReady } from './crypto'
 
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 
 const DEFAULT_MEDIA = JSON.stringify({ images: [], audio: [], journalCard: null, journalBook: null })
 
@@ -81,6 +81,7 @@ export class DiaryDatabase {
         title TEXT NOT NULL DEFAULT '',
         description TEXT NOT NULL DEFAULT '',
         cover_image_url TEXT,
+        book_data TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -114,36 +115,43 @@ export class DiaryDatabase {
   }
 
   private migrate(currentVersion: number): void {
-    if (currentVersion < 2) {
-      const cols = this.db.prepare("PRAGMA table_info(entries)").all() as { name: string }[]
-      if (!cols.some((c) => c.name === 'media')) {
-        this.db.exec(`ALTER TABLE entries ADD COLUMN media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}'`)
-      }
+    const hasColumn = (table: string, col: string) => {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+      return cols.some((c) => c.name === col)
     }
-    if (currentVersion < 3) {
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS stories (
-          id TEXT PRIMARY KEY,
-          title TEXT NOT NULL DEFAULT '',
-          description TEXT NOT NULL DEFAULT '',
-          cover_image_url TEXT,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS chapters (
-          id TEXT PRIMARY KEY,
-          story_id TEXT NOT NULL,
-          title TEXT NOT NULL DEFAULT '',
-          content TEXT NOT NULL DEFAULT '',
-          content_html TEXT NOT NULL DEFAULT '',
-          order_index INTEGER NOT NULL DEFAULT 0,
-          media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
-        );
-      `)
+
+    if (!hasColumn('entries', 'media')) {
+      this.db.exec(`ALTER TABLE entries ADD COLUMN media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}'`)
     }
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS stories (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        cover_image_url TEXT,
+        book_data TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS chapters (
+        id TEXT PRIMARY KEY,
+        story_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        content_html TEXT NOT NULL DEFAULT '',
+        order_index INTEGER NOT NULL DEFAULT 0,
+        media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+      );
+    `)
+
+    if (!hasColumn('stories', 'book_data')) {
+      this.db.exec('ALTER TABLE stories ADD COLUMN book_data TEXT')
+    }
+
     if (currentVersion < SCHEMA_VERSION) {
       this.db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION)
     }
@@ -495,12 +503,14 @@ export class DiaryDatabase {
     const existing = this.getStory(input.id)
     if (!existing) return null
     const now = new Date().toISOString()
+    const bookData = input.bookData !== undefined ? input.bookData : existing.bookData
     this.db.prepare(
-      'UPDATE stories SET title = ?, description = ?, cover_image_url = ?, updated_at = ? WHERE id = ?'
+      'UPDATE stories SET title = ?, description = ?, cover_image_url = ?, book_data = ?, updated_at = ? WHERE id = ?'
     ).run(
       enc(input.title ?? existing.title),
       enc(input.description ?? existing.description),
       input.coverImageUrl !== undefined ? input.coverImageUrl : existing.coverImageUrl,
+      bookData ? enc(JSON.stringify(bookData)) : null,
       now,
       input.id
     )
@@ -586,11 +596,16 @@ export class DiaryDatabase {
   }
 
   private rowToStory(row: any): Story {
+    let bookData = null
+    try {
+      if (row.book_data) bookData = JSON.parse(dec(row.book_data))
+    } catch { /* use null */ }
     return {
       id: row.id,
       title: dec(row.title),
       description: dec(row.description),
       coverImageUrl: row.cover_image_url,
+      bookData,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }

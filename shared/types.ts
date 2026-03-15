@@ -4,6 +4,45 @@
 
 // ─── Diary Entry ─────────────────────────────────────────────
 
+export interface VisualStyleGuide {
+  artStyle: string
+  colorPalette: string[]
+  illustrationMood: string
+}
+
+export interface BookPanel {
+  panelIndex: number
+  content: string
+  illustration: string | null
+  illustrationPrompt: string
+  marginDoodle: string | null
+}
+
+export interface BookChapter {
+  chapterIndex: number
+  title: string
+  panels: BookPanel[]
+  mood: string
+  moodScore: number
+  moodColor: string
+  emotionalTags: string[]
+  musicSuggestion: string | null
+  fontStyle: 'handwritten' | 'serif' | 'typewriter'
+  bgTint: string
+  reflection: string | null
+}
+
+export interface JournalBook {
+  title: string
+  subtitle: string | null
+  styleGuide: VisualStyleGuide
+  chapters: BookChapter[]
+  coverIllustration: string | null
+  generatedAt: string
+  narratorVoice: string
+}
+
+/** @deprecated Use JournalBook with chapters/panels instead */
 export interface BookPage {
   pageIndex: number
   content: string
@@ -13,11 +52,6 @@ export interface BookPage {
   marginDoodle: string | null
   musicSuggestion: string | null
   mood: string
-}
-
-export interface JournalBook {
-  pages: BookPage[]
-  generatedAt: string
 }
 
 export interface EntryMedia {
@@ -151,6 +185,7 @@ export interface Story {
   title: string
   description: string
   coverImageUrl: string | null
+  bookData: JournalBook | null
   createdAt: string
   updatedAt: string
 }
@@ -177,6 +212,7 @@ export interface UpdateStoryInput {
   title?: string
   description?: string
   coverImageUrl?: string | null
+  bookData?: JournalBook | null
 }
 
 export interface CreateChapterInput {

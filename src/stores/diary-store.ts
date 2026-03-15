@@ -60,7 +60,25 @@ export const useDiaryStore = create<DiaryState>((set, get) => ({
     })
   },
 
-  setActiveEntry: (id) => set({ activeEntryId: id }),
+  setActiveEntry: (id) => {
+    const state = get()
+    const prevId = state.activeEntryId
+    if (prevId && prevId !== id) {
+      const prev = state.entries.find((e) => e.id === prevId)
+      if (prev && !prev.content.trim() && !prev.title.trim()) {
+        const age = Date.now() - new Date(prev.createdAt).getTime()
+        if (age > 5000) {
+          window.api.diary.delete(prevId)
+          set((s) => ({
+            entries: s.entries.filter((e) => e.id !== prevId),
+            activeEntryId: id,
+          }))
+          return
+        }
+      }
+    }
+    set({ activeEntryId: id })
+  },
 
   search: async (query) => {
     if (!query.trim()) return get().clearSearch()

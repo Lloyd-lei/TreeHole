@@ -22,8 +22,8 @@ const api = {
       ipcRenderer.invoke(IPC.AI_REFLECT, content, config),
     analyzeMood: (content: string, config: any) =>
       ipcRenderer.invoke(IPC.AI_MOOD, content, config),
-    chat: (messages: any[], config: any) =>
-      ipcRenderer.invoke(IPC.AI_CHAT, messages, config),
+    chat: (messages: any[], config: any, options?: { maxTokens?: number; temperature?: number }) =>
+      ipcRenderer.invoke(IPC.AI_CHAT, messages, config, options),
     transcribe: (audioBuffer: ArrayBuffer, apiKey: string) =>
       ipcRenderer.invoke(IPC.AI_TRANSCRIBE, audioBuffer, apiKey),
     tts: (text: string, apiKey: string, voice?: string) =>
