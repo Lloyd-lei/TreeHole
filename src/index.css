@@ -1,0 +1,258 @@
+@import "tailwindcss";
+
+@theme {
+  /* Default: 原野深夜 (Prairie Night) */
+  --color-bg-primary: #0a0e0c;
+  --color-bg-secondary: #111a15;
+  --color-bg-tertiary: #1a261e;
+  --color-bg-hover: #223328;
+  --color-accent: #c4a35a;
+  --color-accent-dim: #9b8245;
+  --color-text-primary: #e2ddd5;
+  --color-text-secondary: #a09a8c;
+  --color-text-muted: #5e5a4e;
+  --color-border: #1f2e23;
+  --color-danger: #c44040;
+  --color-success: #4a9e5e;
+  --color-tree: #2d4a35;
+  --color-moonlight: rgba(196, 163, 90, 0.06);
+  --font-sans: "Noto Serif SC", "Source Han Serif CN", "PingFang SC", Georgia, "Times New Roman", serif;
+  --font-writing: "LXGW WenKai", "Noto Serif SC", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "SF Mono", monospace;
+}
+
+/* Monet — 印象派：淡蓝紫×柔粉×水面光 */
+[data-theme="monet"] {
+  --color-bg-primary: #0e0f18;
+  --color-bg-secondary: #141624;
+  --color-bg-tertiary: #1c1f32;
+  --color-bg-hover: #252840;
+  --color-accent: #8fa4c8;
+  --color-accent-dim: #6a7fa5;
+  --color-text-primary: #dde0eb;
+  --color-text-secondary: #919ab0;
+  --color-text-muted: #505870;
+  --color-border: #1e2238;
+  --color-tree: #283555;
+  --color-danger: #c45060;
+  --color-success: #5a9e7a;
+}
+
+/* Matisse — 野兽派：大胆暖色×深红×橄榄绿 */
+[data-theme="matisse"] {
+  --color-bg-primary: #120c0a;
+  --color-bg-secondary: #1c1210;
+  --color-bg-tertiary: #2a1c18;
+  --color-bg-hover: #362420;
+  --color-accent: #d4734a;
+  --color-accent-dim: #a85a3a;
+  --color-text-primary: #e8ddd0;
+  --color-text-secondary: #b09a85;
+  --color-text-muted: #6a5848;
+  --color-border: #2e2018;
+  --color-tree: #3a4a2a;
+  --color-danger: #c44040;
+  --color-success: #6a9a4a;
+}
+
+/* Vermeer — 荷兰黄金时代：深蓝×金黄×烛光 */
+[data-theme="vermeer"] {
+  --color-bg-primary: #0a0c12;
+  --color-bg-secondary: #101520;
+  --color-bg-tertiary: #182030;
+  --color-bg-hover: #202a3a;
+  --color-accent: #d4a84a;
+  --color-accent-dim: #a88a3a;
+  --color-text-primary: #e0dcd0;
+  --color-text-secondary: #9a9488;
+  --color-text-muted: #585550;
+  --color-border: #1a2230;
+  --color-tree: #2a3a28;
+  --color-danger: #c45050;
+  --color-success: #5a8e5a;
+}
+
+/* Wyeth — 怀斯式美国乡土：灰褐×枯草×冬日天空 */
+[data-theme="wyeth"] {
+  --color-bg-primary: #0e0d0b;
+  --color-bg-secondary: #181714;
+  --color-bg-tertiary: #22201c;
+  --color-bg-hover: #2c2a25;
+  --color-accent: #b8a080;
+  --color-accent-dim: #8a7a65;
+  --color-text-primary: #d8d0c5;
+  --color-text-secondary: #9a9488;
+  --color-text-muted: #5a5850;
+  --color-border: #252320;
+  --color-tree: #3a3828;
+  --color-danger: #b05050;
+  --color-success: #6a8a5a;
+}
+
+/* Dawn — 晨曦：暖白×淡金×柔雾 */
+[data-theme="dawn"] {
+  --color-bg-primary: #f5f0e8;
+  --color-bg-secondary: #ebe5da;
+  --color-bg-tertiary: #ddd6ca;
+  --color-bg-hover: #d0c9bc;
+  --color-accent: #8a6a3a;
+  --color-accent-dim: #705530;
+  --color-text-primary: #2a2520;
+  --color-text-secondary: #5a5550;
+  --color-text-muted: #9a9590;
+  --color-border: #ccc5b8;
+  --color-tree: #a0b090;
+  --color-danger: #c04040;
+  --color-success: #4a8a4a;
+}
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=LXGW+WenKai:wght@300;400;700&display=swap');
+
+html, body { overflow: hidden; }
+
+/* Custom scrollbar — wooden feel */
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--color-tree);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-bg-hover);
+}
+
+/* Titlebar drag region */
+.titlebar-drag { -webkit-app-region: drag; }
+.titlebar-no-drag { -webkit-app-region: no-drag; }
+
+/* Editor focus styles */
+.ProseMirror:focus { outline: none; }
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  float: left;
+  height: 0;
+  font-style: italic;
+}
+
+/* Smooth transitions */
+* {
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: 0.2s;
+  transition-timing-function: ease;
+}
+
+/* Tiptap editor styling — literary feel */
+.tiptap-editor h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.75rem; font-family: var(--font-writing); }
+.tiptap-editor h2 { font-size: 1.375rem; font-weight: 600; margin-bottom: 0.5rem; font-family: var(--font-writing); }
+.tiptap-editor h3 { font-size: 1.125rem; font-weight: 600; margin-bottom: 0.5rem; }
+.tiptap-editor p { margin-bottom: 0.75rem; line-height: 2; letter-spacing: 0.02em; }
+.tiptap-editor blockquote {
+  border-left: 2px solid var(--color-accent);
+  padding-left: 1.25rem;
+  color: var(--color-text-secondary);
+  margin: 1.25rem 0;
+  font-style: italic;
+}
+.tiptap-editor code {
+  background: var(--color-bg-tertiary);
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+.tiptap-editor pre {
+  background: var(--color-bg-tertiary);
+  padding: 1rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.tiptap-editor ul, .tiptap-editor ol { padding-left: 1.5rem; margin-bottom: 0.5rem; }
+.tiptap-editor li { margin-bottom: 0.25rem; }
+.tiptap-editor hr {
+  border: none;
+  border-top: 1px solid var(--color-border);
+  margin: 2rem 0;
+}
+
+/* Firefly particles — warm amber like Yellowstone prairie */
+@keyframes firefly {
+  0%, 100% { opacity: 0; transform: translateY(0) translateX(0); }
+  15% { opacity: 0.7; }
+  50% { opacity: 0.2; transform: translateY(-40px) translateX(20px); }
+  85% { opacity: 0.5; }
+}
+
+.firefly {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #c4a35a;
+  box-shadow: 0 0 8px 3px rgba(196, 163, 90, 0.25);
+  animation: firefly 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Gentle wind sway */
+@keyframes sway {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(2deg); }
+  75% { transform: rotate(-1.5deg); }
+}
+
+.tree-sway {
+  animation: sway 8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+/* Moonlight — golden hour glow like Succession opening */
+@keyframes moonPulse {
+  0%, 100% { opacity: 0.04; }
+  50% { opacity: 0.1; }
+}
+
+.moon-glow {
+  position: fixed;
+  top: -25%;
+  right: -15%;
+  width: 70vw;
+  height: 70vw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(180, 140, 60, 0.1) 0%, rgba(120, 80, 30, 0.03) 40%, transparent 70%);
+  animation: moonPulse 15s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Oil painting canvas texture overlay */
+.canvas-texture {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.015;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-size: 256px 256px;
+}
+
+/* Cinematic vignette — dark edges like film */
+.vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(5, 5, 3, 0.4) 100%);
+}
+
+/* Warm amber highlight for active elements */
+@keyframes warmGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(196, 163, 90, 0); }
+  50% { box-shadow: 0 0 20px 2px rgba(196, 163, 90, 0.08); }
+}
+
+.warm-glow {
+  animation: warmGlow 4s ease-in-out infinite;
+}

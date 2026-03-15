@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.env
+export.md
+*.db
+*.sqlite
+.DS_Store
+thumbs.db

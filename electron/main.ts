@@ -1,0 +1,293 @@
+import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron'
+import path from 'path'
+import fs from 'fs'
+import dotenv from 'dotenv'
+import { DiaryDatabase } from './services/database'
+import { createAIProvider } from './services/ai-provider'
+import { checkAchievements, getAllAchievementDefs } from './services/achievements'
+import { VoiceService } from './services/voice'
+import { ImageGenService } from './services/image-gen'
+import type { AIProviderConfig, CreateEntryInput, UpdateEntryInput } from '../shared/types'
+import { IPC, DEFAULT_SETTINGS } from '../shared/types'
+
+dotenv.config({ path: path.join(app.isPackaged ? path.dirname(process.execPath) : process.cwd(), '.env') })
+
+function resolveAIConfig(config: AIProviderConfig): AIProviderConfig {
+  const envKey = process.env.OPENAI_API_KEY
+  if (!config.apiKey && envKey) {
+    const needsCloud = config.type === 'openai' || config.type === 'anthropic' || config.type === 'custom'
+    if (needsCloud) {
+      return { ...config, apiKey: envKey }
+    }
+  }
+  return config
+}
+
+let mainWindow: BrowserWindow | null = null
+let db: DiaryDatabase
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 18 },
+    backgroundColor: '#0a0e0c',
+    vibrancy: 'under-window',
+    visualEffectState: 'active',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  })
+
+  if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+    mainWindow.webContents.openDevTools()
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+function setupMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { type: 'separator' },
+        { role: 'front' },
+      ],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function registerIPCHandlers(): void {
+  // ─── Diary CRUD ─────────────────────────────────────
+  ipcMain.handle(IPC.DIARY_CREATE, (_, input: CreateEntryInput) => db.createEntry(input))
+  ipcMain.handle(IPC.DIARY_GET, (_, id: string) => db.getEntry(id))
+  ipcMain.handle(IPC.DIARY_GET_ALL, (_, limit?: number, offset?: number) =>
+    db.getAllEntries(limit, offset)
+  )
+  ipcMain.handle(IPC.DIARY_UPDATE, (_, input: UpdateEntryInput) => db.updateEntry(input))
+  ipcMain.handle(IPC.DIARY_DELETE, (_, id: string) => db.deleteEntry(id))
+  ipcMain.handle(IPC.DIARY_SEARCH, (_, query: string) => db.searchEntries(query))
+
+  // ─── AI ─────────────────────────────────────────────
+  ipcMain.handle(IPC.AI_REFLECT, async (_, content: string, config: AIProviderConfig) => {
+    const provider = createAIProvider(resolveAIConfig(config))
+    const recentEntries = db.getAllEntries(5).map((e) => e.content)
+    return provider.reflect(content, recentEntries)
+  })
+
+  ipcMain.handle(IPC.AI_MOOD, async (_, content: string, config: AIProviderConfig) => {
+    const provider = createAIProvider(resolveAIConfig(config))
+    return provider.analyzeMood(content)
+  })
+
+  ipcMain.handle(IPC.AI_CHAT, async (_, messages: any[], config: AIProviderConfig) => {
+    const provider = createAIProvider(resolveAIConfig(config))
+    return provider.chat(messages)
+  })
+
+  // ─── Achievements ───────────────────────────────────
+  ipcMain.handle(IPC.ACHIEVEMENT_GET_ALL, () => {
+    const unlocked = db.getAchievements()
+    const unlockedIds = new Set(unlocked.map((a) => a.id))
+    return {
+      unlocked,
+      definitions: getAllAchievementDefs(unlockedIds),
+    }
+  })
+
+  ipcMain.handle(IPC.ACHIEVEMENT_CHECK, (_, entryId?: string) => {
+    const allEntries = db.getAllEntries(1000)
+    const currentEntry = entryId ? db.getEntry(entryId) : undefined
+    const unlockedIds = new Set(db.getAchievements().map((a) => a.id))
+    const balloonPops = parseInt(db.getSetting('balloon_pops') ?? '0', 10)
+
+    const newlyUnlocked = checkAchievements({
+      currentEntry: currentEntry ?? undefined,
+      allEntries,
+      writingStreak: db.getWritingStreak(),
+      totalBalloonPops: balloonPops,
+      unlockedIds,
+    })
+
+    for (const ach of newlyUnlocked) {
+      db.unlockAchievement(ach.id, ach.name, ach.description, ach.icon, ach.isHidden)
+    }
+
+    return newlyUnlocked
+  })
+
+  // ─── Settings ───────────────────────────────────────
+  ipcMain.handle(IPC.SETTINGS_GET, () => {
+    const raw = db.getSetting('app_settings')
+    return raw ? JSON.parse(raw) : DEFAULT_SETTINGS
+  })
+
+  ipcMain.handle(IPC.SETTINGS_SET, (_, settings: any) => {
+    db.setSetting('app_settings', JSON.stringify(settings))
+  })
+
+  // ─── Future Letters ─────────────────────────────────
+  ipcMain.handle(IPC.LETTER_CREATE, (_, content: string, unlockDate: string) =>
+    db.createFutureLetter(content, unlockDate)
+  )
+  ipcMain.handle(IPC.LETTER_GET_ALL, () => db.getAllFutureLetters())
+  ipcMain.handle(IPC.LETTER_OPEN, (_, id: string) => db.openFutureLetter(id))
+
+  // ─── Multimodal AI ─────────────────────────────────
+  const resolveApiKey = (key?: string) => key || process.env.OPENAI_API_KEY || ''
+
+  ipcMain.handle(IPC.AI_TRANSCRIBE, async (_, audioBuffer: ArrayBuffer, apiKey: string) => {
+    const voice = new VoiceService(resolveApiKey(apiKey))
+    return voice.transcribeBuffer(Buffer.from(audioBuffer))
+  })
+
+  ipcMain.handle(IPC.AI_TTS, async (_, text: string, apiKey: string, voice?: string) => {
+    const svc = new VoiceService(resolveApiKey(apiKey))
+    const filePath = await svc.textToSpeechFile(text, { voice: voice as any })
+    return filePath
+  })
+
+  ipcMain.handle(IPC.AI_GENERATE_IMAGE, async (_, content: string, mood: string, apiKey: string) => {
+    const imageGen = new ImageGenService(resolveApiKey(apiKey))
+    return imageGen.generateMoodArt(content, mood)
+  })
+
+  ipcMain.handle(IPC.AI_DESCRIBE_IMAGE, async (_, imagePath: string, apiKey: string) => {
+    const imageGen = new ImageGenService(resolveApiKey(apiKey))
+    return imageGen.describeImage(imagePath)
+  })
+
+  // ─── Extended Diary Queries ────────────────────────
+  ipcMain.handle(IPC.DIARY_GET_BURNED, () => db.getBurnedEntries())
+  ipcMain.handle(IPC.DIARY_GET_STREAK, () => db.getWritingStreak())
+  ipcMain.handle(IPC.DIARY_GET_COUNT, () => db.getEntryCount())
+  ipcMain.handle(IPC.DIARY_GET_DATE_RANGE, (_, start: string, end: string) =>
+    db.getEntriesForDateRange(start, end)
+  )
+
+  // ─── Balloon Pop Counter ───────────────────────────
+  ipcMain.handle(IPC.BALLOON_POP, () => {
+    const current = parseInt(db.getSetting('balloon_pops') ?? '0', 10)
+    db.setSetting('balloon_pops', String(current + 1))
+    return current + 1
+  })
+
+  // ─── Export ────────────────────────────────────────
+  ipcMain.handle(IPC.EXPORT_MARKDOWN, async () => {
+    const entries = db.getAllEntries(10000)
+    const lines = entries.map((e) => {
+      const date = new Date(e.createdAt).toLocaleDateString('zh-CN')
+      const title = e.title ? `# ${e.title}` : `# ${date}`
+      const tags = e.tags.length ? `\n标签: ${e.tags.join(', ')}` : ''
+      return `${title}\n\n*${date}*${tags}\n\n${e.content}\n\n---\n`
+    })
+    const content = `# 树洞日记导出\n\n导出时间: ${new Date().toLocaleString('zh-CN')}\n\n---\n\n${lines.join('\n')}`
+
+    const { filePath } = await dialog.showSaveDialog({
+      defaultPath: `treehole-export-${Date.now()}.md`,
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    })
+    if (filePath) {
+      fs.writeFileSync(filePath, content, 'utf-8')
+      return filePath
+    }
+    return null
+  })
+
+  ipcMain.handle(IPC.EXPORT_JSON, async () => {
+    const entries = db.getAllEntries(10000)
+    const data = {
+      exportedAt: new Date().toISOString(),
+      version: '0.1.0',
+      entries,
+      achievements: db.getAchievements(),
+      letters: db.getAllFutureLetters(),
+    }
+    const { filePath } = await dialog.showSaveDialog({
+      defaultPath: `treehole-export-${Date.now()}.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (filePath) {
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8')
+      return filePath
+    }
+    return null
+  })
+}
+
+app.whenReady().then(() => {
+  db = new DiaryDatabase()
+  setupMenu()
+  registerIPCHandlers()
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+  db?.close()
+})
