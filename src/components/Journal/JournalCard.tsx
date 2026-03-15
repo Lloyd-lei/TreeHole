@@ -2,7 +2,8 @@ import { useState, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDiaryStore } from '../../stores/diary-store'
 import { useSettingsStore } from '../../stores/settings-store'
-import type { JournalCardData } from '../../types'
+import type { JournalCardData, JournalBook, BookPage } from '../../types'
+import { BookViewerModal } from './BookViewer'
 
 export function JournalCard() {
   const { activeEntryId, updateEntry } = useDiaryStore()
@@ -93,6 +94,72 @@ Return ONLY valid JSON:
     }
   }, [activeEntry, activeEntryId, settings.aiProvider, updateEntry])
 
+  const [isGeneratingBook, setIsGeneratingBook] = useState(false)
+  const [bookData, setBookData] = useState<JournalBook | null>(null)
+  const [showBookViewer, setShowBookViewer] = useState(false)
+
+  useEffect(() => {
+    if (activeEntry?.media?.journalBook) {
+      setBookData(activeEntry.media.journalBook)
+    } else {
+      setBookData(null)
+    }
+  }, [activeEntry?.id, activeEntry?.media?.journalBook])
+
+  const generateBook = useCallback(async () => {
+    if (!activeEntry?.content?.trim() || !activeEntryId) return
+    setIsGeneratingBook(true)
+    setError(null)
+
+    try {
+      const config = settings.aiProvider
+      const splitPrompt = `You are a cinematic art director creating a journal book (like Arthur Morgan's diary from Red Dead Redemption). Split this diary entry into 3-6 pages, each 80-150 Chinese characters. Break at dramatic turning points.
+
+Entry: "${activeEntry.content.slice(0, 2000)}"
+
+Return ONLY valid JSON array:
+[{ "content": "page text", "mood": "2 Chinese words", "fontStyle": "handwritten|serif|typewriter", "bgTint": "#hex warm tone", "marginDoodle": "short doodle description or null", "musicSuggestion": "ambient|folk|classical|jazz|cinematic or null" }]`
+
+      const splitResp = await window.api.ai.chat([{ role: 'user', content: splitPrompt }], config)
+      const cleaned = splitResp.replace(/```json?\n?/g, '').replace(/```/g, '').trim()
+      const rawPages: any[] = JSON.parse(cleaned)
+
+      const pages: BookPage[] = await Promise.all(
+        rawPages.map(async (rp: any, i: number) => {
+          let illustration: string | null = null
+          try {
+            const artPrompt = `Ink wash sketch in the style of a traveler's field journal. Rough pencil strokes, aged paper texture, monochrome with sepia hint. Subject: ${rp.mood} — ${rp.content.slice(0, 80)}. No text, no words.`
+            const result = await window.api.ai.generateImage(artPrompt, rp.mood || '', config.apiKey || '')
+            illustration = result.localPath ? `file://${result.localPath}` : result.url || null
+          } catch { /* illustration is optional */ }
+
+          return {
+            pageIndex: i,
+            content: rp.content || '',
+            illustration,
+            fontStyle: rp.fontStyle || 'handwritten',
+            bgTint: rp.bgTint || '#2a1f14',
+            marginDoodle: rp.marginDoodle || null,
+            musicSuggestion: rp.musicSuggestion || null,
+            mood: rp.mood || '',
+          } as BookPage
+        })
+      )
+
+      const book: JournalBook = { pages, generatedAt: new Date().toISOString() }
+      setBookData(book)
+
+      await updateEntry({
+        id: activeEntryId,
+        media: { journalBook: book },
+      })
+    } catch (err: any) {
+      setError(err.message || '手帐书生成失败')
+    } finally {
+      setIsGeneratingBook(false)
+    }
+  }, [activeEntry, activeEntryId, settings.aiProvider, updateEntry])
+
   if (!activeEntry) return null
 
   return (
@@ -118,6 +185,29 @@ Return ONLY valid JSON:
           '🎬 生成 AI 手帐'
         )}
       </button>
+
+      <button
+        onClick={bookData ? () => setShowBookViewer(true) : generateBook}
+        disabled={isGeneratingBook || !activeEntry.content?.trim()}
+        className="w-full py-3 px-4 rounded-xl text-sm font-medium transition-all cursor-pointer
+                   bg-bg-secondary/60 text-text-secondary hover:bg-bg-secondary/80 disabled:opacity-40 disabled:cursor-not-allowed
+                   border border-border/20 hover:border-accent/20"
+        style={{ fontFamily: 'var(--font-writing)' }}
+      >
+        {isGeneratingBook ? (
+          <motion.span animate={{ opacity: [1, 0.4, 1] }} transition={{ duration: 1.5, repeat: Infinity }}>
+            正在装订手帐书...
+          </motion.span>
+        ) : bookData ? (
+          '翻开手帐书'
+        ) : (
+          '生成亚瑟·摩根式手帐书'
+        )}
+      </button>
+
+      {showBookViewer && bookData && (
+        <BookViewerModal book={bookData} onClose={() => setShowBookViewer(false)} />
+      )}
 
       {error && <p className="text-danger/80 text-xs text-center">{error}</p>}
 

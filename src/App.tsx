@@ -16,9 +16,12 @@ import { BurnMode } from './components/Editor/BurnMode'
 import { OneBreathMode } from './components/Editor/OneBreathMode'
 import { FutureLetterPanel } from './components/EasterEggs/FutureLetter'
 import { DrunkModeWrapper } from './components/EasterEggs/DrunkMode'
+import { StoryList } from './components/Story/StoryList'
+import { StoryEditor } from './components/Story/StoryEditor'
+import { useStoryStore } from './stores/story-store'
 import type { Achievement } from './types'
 
-export type View = 'editor' | 'mirror' | 'dream' | 'timeline' | 'calendar' | 'settings'
+export type View = 'editor' | 'mirror' | 'dream' | 'timeline' | 'calendar' | 'settings' | 'stories'
 
 export default function App() {
   const [view, setView] = useState<View>('editor')
@@ -30,11 +33,19 @@ export default function App() {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const drunkModeEnabled = useSettingsStore((s) => s.settings.drunkModeEnabled)
   const theme = useSettingsStore((s) => s.settings.theme)
+  const activeStoryId = useStoryStore((s) => s.activeStoryId)
 
   useEffect(() => {
     loadEntries()
     loadSettings()
   }, [loadEntries, loadSettings])
+
+  useEffect(() => {
+    const cleanup = window.api.onLetterReady((_letterId: string) => {
+      setShowFutureLetters(true)
+    })
+    return cleanup
+  }, [])
 
   useEffect(() => {
     if (theme && theme !== 'prairie') {
@@ -127,6 +138,19 @@ export default function App() {
           transition={{ duration: 0.2 }}
         >
           <SettingsPanel />
+        </motion.div>
+      )}
+
+      {view === 'stories' && (
+        <motion.div
+          key="stories"
+          className="flex-1 overflow-hidden"
+          initial={{ opacity: 0, x: 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -20 }}
+          transition={{ duration: 0.2 }}
+        >
+          {activeStoryId ? <StoryEditor /> : <StoryList />}
         </motion.div>
       )}
     </AnimatePresence>

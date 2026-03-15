@@ -5,7 +5,7 @@ import { format } from 'date-fns'
 import {
   IconQuill, IconMirror, IconPalette, IconPath, IconCalendar,
   IconGear, IconWind, IconFlame, IconEnvelope, IconTree, IconFilm,
-  IconDownload, IconSparkle,
+  IconDownload, IconSparkle, IconBookOpen,
 } from './Icons'
 import type { View } from '../App'
 
@@ -28,7 +28,7 @@ export function Sidebar({
     useDiaryStore()
   const [localSearch, setLocalSearch] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const handleDelete = useCallback(
     (e: React.MouseEvent, id: string) => {
@@ -90,6 +90,7 @@ export function Sidebar({
         <NavItem active={currentView === 'dream'} onClick={() => onViewChange('dream')} icon={<IconPalette size={16} />} label="造梦工坊" />
         <NavItem active={currentView === 'timeline'} onClick={() => onViewChange('timeline')} icon={<IconPath size={16} />} label="旅程" />
         <NavItem active={currentView === 'calendar'} onClick={() => onViewChange('calendar')} icon={<IconCalendar size={16} />} label="热力图" />
+        <NavItem active={currentView === 'stories'} onClick={() => onViewChange('stories')} icon={<IconBookOpen size={16} />} label="作品集" />
         <NavItem active={currentView === 'settings'} onClick={() => onViewChange('settings')} icon={<IconGear size={16} />} label="设置" />
       </nav>
 

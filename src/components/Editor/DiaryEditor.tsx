@@ -87,7 +87,7 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
     const currentContent = editor.getHTML()
     const newContent = activeEntry.contentHtml || activeEntry.content || ''
     if (currentContent !== newContent) {
-      editor.commands.setContent(newContent, false)
+      editor.commands.setContent(newContent, { emitUpdate: false })
     }
   }, [activeEntryId]) // eslint-disable-line react-hooks/exhaustive-deps
 

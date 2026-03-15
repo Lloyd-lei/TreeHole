@@ -8,11 +8,22 @@ import type {
   UpdateEntryInput,
   FutureLetter,
   Achievement,
+  Story,
+  Chapter,
+  CreateStoryInput,
+  UpdateStoryInput,
+  CreateChapterInput,
+  UpdateChapterInput,
+  EntryMedia,
 } from '../../shared/types'
+import { encrypt, decrypt, isEncryptionReady } from './crypto'
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
-const DEFAULT_MEDIA = JSON.stringify({ images: [], audio: [], journalCard: null })
+const DEFAULT_MEDIA = JSON.stringify({ images: [], audio: [], journalCard: null, journalBook: null })
+
+function enc(text: string): string { return isEncryptionReady() ? encrypt(text) : text }
+function dec(text: string): string { return isEncryptionReady() ? decrypt(text) : text }
 
 export class DiaryDatabase {
   private db: Database.Database
@@ -65,6 +76,28 @@ export class DiaryDatabase {
         value TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS stories (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        cover_image_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS chapters (
+        id TEXT PRIMARY KEY,
+        story_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        content_html TEXT NOT NULL DEFAULT '',
+        order_index INTEGER NOT NULL DEFAULT 0,
+        media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+      );
+
       CREATE TABLE IF NOT EXISTS schema_version (
         version INTEGER NOT NULL
       );
@@ -86,7 +119,51 @@ export class DiaryDatabase {
       if (!cols.some((c) => c.name === 'media')) {
         this.db.exec(`ALTER TABLE entries ADD COLUMN media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}'`)
       }
-      this.db.prepare('UPDATE schema_version SET version = ?').run(2)
+    }
+    if (currentVersion < 3) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS stories (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          cover_image_url TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chapters (
+          id TEXT PRIMARY KEY,
+          story_id TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          content TEXT NOT NULL DEFAULT '',
+          content_html TEXT NOT NULL DEFAULT '',
+          order_index INTEGER NOT NULL DEFAULT 0,
+          media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+        );
+      `)
+    }
+    if (currentVersion < SCHEMA_VERSION) {
+      this.db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION)
+    }
+  }
+
+  migrateEncryption(): void {
+    if (!isEncryptionReady()) return
+    const entries = this.db.prepare('SELECT id, title, content, content_html, media FROM entries').all() as any[]
+    const encUpdate = this.db.prepare('UPDATE entries SET title = ?, content = ?, content_html = ?, media = ? WHERE id = ?')
+    for (const r of entries) {
+      if (r.content && !r.content.startsWith('enc:')) {
+        encUpdate.run(enc(r.title), enc(r.content), enc(r.content_html), enc(r.media || DEFAULT_MEDIA), r.id)
+      }
+    }
+    const letters = this.db.prepare('SELECT id, content FROM future_letters').all() as any[]
+    const letterUpdate = this.db.prepare('UPDATE future_letters SET content = ? WHERE id = ?')
+    for (const r of letters) {
+      if (r.content && !r.content.startsWith('enc:')) {
+        letterUpdate.run(enc(r.content), r.id)
+      }
     }
   }
 
@@ -104,14 +181,14 @@ export class DiaryDatabase {
       )
       .run(
         id,
-        input.title ?? '',
-        input.content,
-        input.contentHtml ?? '',
+        enc(input.title ?? ''),
+        enc(input.content),
+        enc(input.contentHtml ?? ''),
         wordCount,
         JSON.stringify(input.tags ?? []),
         input.isMilestone ? 1 : 0,
         input.milestoneType ?? null,
-        DEFAULT_MEDIA,
+        enc(DEFAULT_MEDIA),
         now,
         now
       )
@@ -146,12 +223,13 @@ export class DiaryDatabase {
     const content = input.content ?? existing.content
     const wordCount = input.content !== undefined ? this.countWords(content) : existing.wordCount
 
-    let media = existing.media
+    let media: EntryMedia = existing.media
     if (input.media) {
       media = {
         images: input.media.images ?? existing.media.images,
         audio: input.media.audio ?? existing.media.audio,
         journalCard: input.media.journalCard !== undefined ? input.media.journalCard : existing.media.journalCard,
+        journalBook: input.media.journalBook !== undefined ? input.media.journalBook : existing.media.journalBook,
       }
     }
 
@@ -164,9 +242,9 @@ export class DiaryDatabase {
          WHERE id = ?`
       )
       .run(
-        input.title ?? existing.title,
-        content,
-        input.contentHtml ?? existing.contentHtml,
+        enc(input.title ?? existing.title),
+        enc(content),
+        enc(input.contentHtml ?? existing.contentHtml),
         input.moodColor !== undefined ? input.moodColor : existing.moodColor,
         input.moodScore !== undefined ? input.moodScore : existing.moodScore,
         wordCount,
@@ -180,7 +258,7 @@ export class DiaryDatabase {
             : 0,
         input.milestoneType !== undefined ? input.milestoneType : existing.milestoneType,
         input.tags !== undefined ? JSON.stringify(input.tags) : JSON.stringify(existing.tags),
-        JSON.stringify(media),
+        enc(JSON.stringify(media)),
         now,
         input.id
       )
@@ -288,7 +366,7 @@ export class DiaryDatabase {
       .prepare(
         'INSERT INTO future_letters (id, content, unlock_date, created_at) VALUES (?, ?, ?, ?)'
       )
-      .run(id, content, unlockDate, now)
+      .run(id, enc(content), unlockDate, now)
     return this.getFutureLetter(id)!
   }
 
@@ -346,14 +424,18 @@ export class DiaryDatabase {
   }
 
   private rowToEntry(row: any): DiaryEntry {
-    let media = { images: [], audio: [], journalCard: null }
-    try { media = JSON.parse(row.media || DEFAULT_MEDIA) } catch { /* use default */ }
+    let media: EntryMedia = { images: [], audio: [], journalCard: null, journalBook: null }
+    try {
+      const raw = dec(row.media || DEFAULT_MEDIA)
+      media = JSON.parse(raw)
+      if (!media.journalBook) media.journalBook = null
+    } catch { /* use default */ }
 
     return {
       id: row.id,
-      title: row.title,
-      content: row.content,
-      contentHtml: row.content_html,
+      title: dec(row.title),
+      content: dec(row.content),
+      contentHtml: dec(row.content_html),
       moodColor: row.mood_color,
       moodScore: row.mood_score,
       wordCount: row.word_count,
@@ -381,10 +463,155 @@ export class DiaryDatabase {
   private rowToFutureLetter(row: any): FutureLetter {
     return {
       id: row.id,
-      content: row.content,
+      content: dec(row.content),
       unlockDate: row.unlock_date,
       createdAt: row.created_at,
       isOpened: row.is_opened === 1,
+    }
+  }
+
+  // ─── Stories ─────────────────────────────────────────
+
+  createStory(input: CreateStoryInput): Story {
+    const id = uuidv4()
+    const now = new Date().toISOString()
+    this.db.prepare(
+      'INSERT INTO stories (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(id, enc(input.title), enc(input.description ?? ''), now, now)
+    return this.getStory(id)!
+  }
+
+  getStory(id: string): Story | null {
+    const row = this.db.prepare('SELECT * FROM stories WHERE id = ?').get(id) as any
+    return row ? this.rowToStory(row) : null
+  }
+
+  getAllStories(): Story[] {
+    const rows = this.db.prepare('SELECT * FROM stories ORDER BY updated_at DESC').all() as any[]
+    return rows.map((r) => this.rowToStory(r))
+  }
+
+  updateStory(input: UpdateStoryInput): Story | null {
+    const existing = this.getStory(input.id)
+    if (!existing) return null
+    const now = new Date().toISOString()
+    this.db.prepare(
+      'UPDATE stories SET title = ?, description = ?, cover_image_url = ?, updated_at = ? WHERE id = ?'
+    ).run(
+      enc(input.title ?? existing.title),
+      enc(input.description ?? existing.description),
+      input.coverImageUrl !== undefined ? input.coverImageUrl : existing.coverImageUrl,
+      now,
+      input.id
+    )
+    return this.getStory(input.id)
+  }
+
+  deleteStory(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM stories WHERE id = ?').run(id)
+    return result.changes > 0
+  }
+
+  // ─── Chapters ───────────────────────────────────────
+
+  createChapter(input: CreateChapterInput): Chapter {
+    const id = uuidv4()
+    const now = new Date().toISOString()
+    const maxOrder = (this.db.prepare(
+      'SELECT MAX(order_index) as mx FROM chapters WHERE story_id = ?'
+    ).get(input.storyId) as any)?.mx ?? -1
+    const orderIndex = input.orderIndex ?? (maxOrder + 1)
+    this.db.prepare(
+      'INSERT INTO chapters (id, story_id, title, content, content_html, order_index, media, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, input.storyId, enc(input.title ?? ''), enc(input.content ?? ''), enc(''), orderIndex, enc(DEFAULT_MEDIA), now, now)
+    this.db.prepare('UPDATE stories SET updated_at = ? WHERE id = ?').run(now, input.storyId)
+    return this.getChapter(id)!
+  }
+
+  getChapter(id: string): Chapter | null {
+    const row = this.db.prepare('SELECT * FROM chapters WHERE id = ?').get(id) as any
+    return row ? this.rowToChapter(row) : null
+  }
+
+  getChaptersByStory(storyId: string): Chapter[] {
+    const rows = this.db.prepare(
+      'SELECT * FROM chapters WHERE story_id = ? ORDER BY order_index ASC'
+    ).all(storyId) as any[]
+    return rows.map((r) => this.rowToChapter(r))
+  }
+
+  updateChapter(input: UpdateChapterInput): Chapter | null {
+    const existing = this.getChapter(input.id)
+    if (!existing) return null
+    const now = new Date().toISOString()
+    const content = input.content ?? existing.content
+
+    let media: EntryMedia = existing.media
+    if (input.media) {
+      media = {
+        images: input.media.images ?? existing.media.images,
+        audio: input.media.audio ?? existing.media.audio,
+        journalCard: input.media.journalCard !== undefined ? input.media.journalCard : existing.media.journalCard,
+        journalBook: input.media.journalBook !== undefined ? input.media.journalBook : existing.media.journalBook,
+      }
+    }
+
+    this.db.prepare(
+      `UPDATE chapters SET title = ?, content = ?, content_html = ?, order_index = ?, media = ?, updated_at = ? WHERE id = ?`
+    ).run(
+      enc(input.title ?? existing.title),
+      enc(content),
+      enc(input.contentHtml ?? existing.contentHtml),
+      input.orderIndex ?? existing.orderIndex,
+      enc(JSON.stringify(media)),
+      now,
+      input.id
+    )
+    this.db.prepare('UPDATE stories SET updated_at = ? WHERE id = ?').run(now, existing.storyId)
+    return this.getChapter(input.id)
+  }
+
+  deleteChapter(id: string): boolean {
+    const ch = this.getChapter(id)
+    const result = this.db.prepare('DELETE FROM chapters WHERE id = ?').run(id)
+    if (ch) {
+      this.db.prepare('UPDATE stories SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), ch.storyId)
+    }
+    return result.changes > 0
+  }
+
+  reorderChapters(storyId: string, orderedIds: string[]): void {
+    const stmt = this.db.prepare('UPDATE chapters SET order_index = ? WHERE id = ? AND story_id = ?')
+    orderedIds.forEach((id, i) => stmt.run(i, id, storyId))
+  }
+
+  private rowToStory(row: any): Story {
+    return {
+      id: row.id,
+      title: dec(row.title),
+      description: dec(row.description),
+      coverImageUrl: row.cover_image_url,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
+
+  private rowToChapter(row: any): Chapter {
+    let media: EntryMedia = { images: [], audio: [], journalCard: null, journalBook: null }
+    try {
+      media = JSON.parse(dec(row.media || DEFAULT_MEDIA))
+      if (!media.journalBook) media.journalBook = null
+    } catch { /* use default */ }
+    return {
+      id: row.id,
+      storyId: row.story_id,
+      title: dec(row.title),
+      content: dec(row.content),
+      contentHtml: dec(row.content_html),
+      orderIndex: row.order_index,
+      media,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     }
   }
 
