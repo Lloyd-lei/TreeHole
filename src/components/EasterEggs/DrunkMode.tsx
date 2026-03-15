@@ -34,11 +34,11 @@ export function DrunkModeWrapper({
   return (
     <motion.div
       animate={{
-        rotate: [0, 0.3, -0.3, 0.2, -0.2, 0],
-        x: [0, 1, -1, 0.5, -0.5, 0],
+        rotate: [0, 0.15, -0.15, 0.1, -0.1, 0],
+        x: [0, 0.5, -0.5, 0.3, -0.3, 0],
       }}
       transition={{
-        duration: 4,
+        duration: 6,
         repeat: Infinity,
         ease: 'easeInOut',
       }}
@@ -46,13 +46,16 @@ export function DrunkModeWrapper({
     >
       {children}
 
-      {/* Subtle "drink" indicator */}
       <motion.div
-        className="fixed bottom-6 left-6 text-lg z-40 pointer-events-none select-none"
-        animate={{ opacity: [0.3, 0.6, 0.3], rotate: [0, 10, -10, 0] }}
-        transition={{ duration: 3, repeat: Infinity }}
+        className="fixed top-14 right-3 z-40 pointer-events-none select-none
+                   bg-bg-secondary/60 backdrop-blur-sm rounded-full px-2.5 py-1
+                   border border-border/20 flex items-center gap-1.5"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0.3, 0.5, 0.3] }}
+        transition={{ duration: 5, repeat: Infinity }}
       >
-        🍺
+        <span className="text-[10px]">🌙</span>
+        <span className="text-[9px] text-text-muted/50 italic">微醺</span>
       </motion.div>
     </motion.div>
   )

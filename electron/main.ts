@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, Menu, dialog, Notification, safeStorage } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import dotenv from 'dotenv'
@@ -7,7 +7,11 @@ import { createAIProvider } from './services/ai-provider'
 import { checkAchievements, getAllAchievementDefs } from './services/achievements'
 import { VoiceService } from './services/voice'
 import { ImageGenService } from './services/image-gen'
-import type { AIProviderConfig, CreateEntryInput, UpdateEntryInput } from '../shared/types'
+import { initEncryption, decryptBuffer } from './services/crypto'
+import type {
+  AIProviderConfig, CreateEntryInput, UpdateEntryInput,
+  CreateStoryInput, UpdateStoryInput, CreateChapterInput, UpdateChapterInput,
+} from '../shared/types'
 import { IPC, DEFAULT_SETTINGS } from '../shared/types'
 
 dotenv.config({ path: path.join(app.isPackaged ? path.dirname(process.execPath) : process.cwd(), '.env') })
@@ -27,6 +31,8 @@ let mainWindow: BrowserWindow | null = null
 let db: DiaryDatabase
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '../build/icon.icns')
+
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -35,6 +41,7 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: '#0a0e0c',
+    icon: iconPath,
     vibrancy: 'under-window',
     visualEffectState: 'active',
     webPreferences: {
@@ -138,9 +145,9 @@ function registerIPCHandlers(): void {
     return provider.analyzeMood(content)
   })
 
-  ipcMain.handle(IPC.AI_CHAT, async (_, messages: any[], config: AIProviderConfig) => {
+  ipcMain.handle(IPC.AI_CHAT, async (_, messages: any[], config: AIProviderConfig, options?: { maxTokens?: number; temperature?: number }) => {
     const provider = createAIProvider(resolveAIConfig(config))
-    return provider.chat(messages)
+    return provider.chat(messages, options)
   })
 
   // ─── Achievements ───────────────────────────────────
@@ -271,13 +278,82 @@ function registerIPCHandlers(): void {
     }
     return null
   })
+
+  // ─── Media Read (decrypt + serve) ────────────────────
+  ipcMain.handle(IPC.MEDIA_READ, async (_, filePath: string) => {
+    try {
+      const buf = fs.readFileSync(filePath)
+      if (filePath.endsWith('.enc')) {
+        const decrypted = decryptBuffer(buf)
+        const ext = path.extname(filePath.replace('.enc', '')).slice(1) || 'png'
+        const mimeMap: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp3: 'audio/mpeg', webm: 'audio/webm', mp4: 'audio/mp4' }
+        const mime = mimeMap[ext] || 'application/octet-stream'
+        return `data:${mime};base64,${decrypted.toString('base64')}`
+      }
+      const ext = path.extname(filePath).slice(1) || 'png'
+      const mimeMap: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp3: 'audio/mpeg', webm: 'audio/webm', mp4: 'audio/mp4' }
+      const mime = mimeMap[ext] || 'application/octet-stream'
+      return `data:${mime};base64,${buf.toString('base64')}`
+    } catch {
+      return null
+    }
+  })
+
+  // ─── Stories ──────────────────────────────────────────
+  ipcMain.handle(IPC.STORY_CREATE, (_, input: CreateStoryInput) => db.createStory(input))
+  ipcMain.handle(IPC.STORY_GET, (_, id: string) => db.getStory(id))
+  ipcMain.handle(IPC.STORY_GET_ALL, () => db.getAllStories())
+  ipcMain.handle(IPC.STORY_UPDATE, (_, input: UpdateStoryInput) => db.updateStory(input))
+  ipcMain.handle(IPC.STORY_DELETE, (_, id: string) => db.deleteStory(id))
+
+  // ─── Chapters ─────────────────────────────────────────
+  ipcMain.handle(IPC.CHAPTER_CREATE, (_, input: CreateChapterInput) => db.createChapter(input))
+  ipcMain.handle(IPC.CHAPTER_GET, (_, id: string) => db.getChapter(id))
+  ipcMain.handle(IPC.CHAPTER_GET_ALL, (_, storyId: string) => db.getChaptersByStory(storyId))
+  ipcMain.handle(IPC.CHAPTER_UPDATE, (_, input: UpdateChapterInput) => db.updateChapter(input))
+  ipcMain.handle(IPC.CHAPTER_DELETE, (_, id: string) => db.deleteChapter(id))
+  ipcMain.handle(IPC.CHAPTER_REORDER, (_, storyId: string, orderedIds: string[]) => db.reorderChapters(storyId, orderedIds))
+}
+
+let letterCheckTimer: ReturnType<typeof setInterval> | null = null
+
+function startLetterNotifications(): void {
+  const check = () => {
+    try {
+      const unlockable = db.getUnlockableLetters()
+      for (const letter of unlockable) {
+        const n = new Notification({
+          title: '树洞 — 一封来自过去的信',
+          body: `写于 ${new Date(letter.createdAt).toLocaleDateString('zh-CN')} 的信已可以打开`,
+        })
+        n.on('click', () => {
+          if (mainWindow) {
+            mainWindow.show()
+            mainWindow.focus()
+            mainWindow.webContents.send(IPC.LETTER_NOTIFY, letter.id)
+          }
+        })
+        n.show()
+      }
+    } catch { /* silent */ }
+  }
+  check()
+  letterCheckTimer = setInterval(check, 60_000)
 }
 
 app.whenReady().then(() => {
   db = new DiaryDatabase()
+
+  initEncryption(
+    (key) => db.getSetting(key),
+    (key, value) => db.setSetting(key, value)
+  )
+  db.migrateEncryption()
+
   setupMenu()
   registerIPCHandlers()
   createWindow()
+  startLetterNotifications()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -289,5 +365,6 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  if (letterCheckTimer) clearInterval(letterCheckTimer)
   db?.close()
 })

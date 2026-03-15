@@ -14,6 +14,7 @@ export function JournalCard() {
   const [cardData, setCardData] = useState<JournalCardData | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [resolvedImageUrl, setResolvedImageUrl] = useState<string | null>(null)
 
   useEffect(() => {
     if (activeEntry?.media?.journalCard) {
@@ -22,6 +23,17 @@ export function JournalCard() {
       setCardData(null)
     }
   }, [activeEntry?.id, activeEntry?.media?.journalCard])
+
+  useEffect(() => {
+    if (!cardData?.imageUrl) { setResolvedImageUrl(null); return }
+    const url = cardData.imageUrl
+    if (url.startsWith('data:') || url.startsWith('http')) {
+      setResolvedImageUrl(url)
+    } else {
+      const filePath = url.replace(/^file:\/\//, '')
+      window.api.media.read(filePath).then((dataUrl) => setResolvedImageUrl(dataUrl)).catch(() => setResolvedImageUrl(null))
+    }
+  }, [cardData?.imageUrl])
 
   const generateCard = useCallback(async () => {
     if (!activeEntry?.content?.trim() || !activeEntryId) return
@@ -135,7 +147,7 @@ Return ONLY valid JSON:
             }}
           >
             {/* Cinematic image */}
-            {cardData.imageUrl && (
+            {resolvedImageUrl && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -144,7 +156,7 @@ Return ONLY valid JSON:
                 style={{ aspectRatio: '16/9' }}
               >
                 <img
-                  src={cardData.imageUrl}
+                  src={resolvedImageUrl}
                   alt=""
                   className="w-full h-full object-cover"
                   style={{ filter: 'saturate(0.75) contrast(1.1) brightness(0.9)' }}
@@ -175,7 +187,7 @@ Return ONLY valid JSON:
             )}
 
             {/* No-image header */}
-            {!cardData.imageUrl && (
+            {!resolvedImageUrl && (
               <div className="px-6 pt-5 pb-3 flex items-center justify-between">
                 <motion.span
                   className="text-2xl"
@@ -281,21 +293,14 @@ Return ONLY valid JSON:
           {activeEntry.media.images.length > 0 && (
             <div className="grid grid-cols-2 gap-2">
               {activeEntry.media.images.map((img, i) => (
-                <div key={i} className="rounded-lg overflow-hidden border border-border/20">
-                  <img
-                    src={img.startsWith('/') ? `file://${img}` : img}
-                    alt=""
-                    className="w-full h-20 object-cover"
-                    style={{ filter: 'saturate(0.7) brightness(0.85)' }}
-                  />
-                </div>
+                <MediaImage key={i} path={img} />
               ))}
             </div>
           )}
           {activeEntry.media.audio.length > 0 && (
             <div className="space-y-2">
               {activeEntry.media.audio.map((aud, i) => (
-                <audio key={i} controls src={aud.startsWith('/') ? `file://${aud}` : aud} className="w-full h-8" />
+                <MediaAudio key={i} path={aud} />
               ))}
             </div>
           )}
@@ -303,4 +308,30 @@ Return ONLY valid JSON:
       )}
     </div>
   )
+}
+
+function MediaImage({ path }: { path: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (path.startsWith('data:') || path.startsWith('http')) { setSrc(path); return }
+    const filePath = path.replace(/^file:\/\//, '')
+    window.api.media.read(filePath).then(setSrc).catch(() => setSrc(null))
+  }, [path])
+  if (!src) return null
+  return (
+    <div className="rounded-lg overflow-hidden border border-border/20">
+      <img src={src} alt="" className="w-full h-20 object-cover" style={{ filter: 'saturate(0.7) brightness(0.85)' }} />
+    </div>
+  )
+}
+
+function MediaAudio({ path }: { path: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (path.startsWith('data:') || path.startsWith('http')) { setSrc(path); return }
+    const filePath = path.replace(/^file:\/\//, '')
+    window.api.media.read(filePath).then(setSrc).catch(() => setSrc(null))
+  }, [path])
+  if (!src) return null
+  return <audio controls src={src} className="w-full h-8" />
 }

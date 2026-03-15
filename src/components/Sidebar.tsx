@@ -5,7 +5,7 @@ import { format } from 'date-fns'
 import {
   IconQuill, IconMirror, IconPalette, IconPath, IconCalendar,
   IconGear, IconWind, IconFlame, IconEnvelope, IconTree, IconFilm,
-  IconDownload, IconSparkle,
+  IconDownload, IconSparkle, IconBookOpen,
 } from './Icons'
 import type { View } from '../App'
 
@@ -15,6 +15,8 @@ interface SidebarProps {
   onBurnMode: () => void
   onOneBreath: () => void
   onFutureLetters: () => void
+  collapsed?: boolean
+  onToggleCollapse?: () => void
 }
 
 export function Sidebar({
@@ -23,12 +25,14 @@ export function Sidebar({
   onBurnMode,
   onOneBreath,
   onFutureLetters,
+  collapsed = false,
+  onToggleCollapse,
 }: SidebarProps) {
   const { entries, activeEntryId, searchQuery, setActiveEntry, createEntry, deleteEntry, search, clearSearch } =
     useDiaryStore()
   const [localSearch, setLocalSearch] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const handleDelete = useCallback(
     (e: React.MouseEvent, id: string) => {
@@ -67,19 +71,42 @@ export function Sidebar({
   const handleExportJson = useCallback(() => window.api.export.json(), [])
 
   return (
-    <aside className="w-64 bg-bg-secondary/80 backdrop-blur-sm border-r border-border/50 flex flex-col pt-12 shrink-0 relative z-20">
+    <>
+    {collapsed && (
+      <button
+        onClick={onToggleCollapse}
+        className="absolute top-13 left-1 z-30 w-6 h-6 rounded-full bg-bg-secondary/60 text-text-muted/40
+                   hover:text-text-primary hover:bg-bg-secondary/80 flex items-center justify-center
+                   cursor-pointer transition-all text-xs backdrop-blur-sm border border-border/20"
+        title="展开侧边栏"
+      >
+        »
+      </button>
+    )}
+    <aside className={`bg-bg-secondary/80 backdrop-blur-sm border-r border-border/50 flex flex-col pt-12 shrink-0 relative z-20 transition-all duration-300
+      ${collapsed ? 'w-0 overflow-hidden border-r-0' : 'w-64'}`}>
       {/* Tree hole header */}
       <div className="px-4 pb-3 titlebar-no-drag">
         <div className="flex items-center gap-2.5">
           <div className="tree-sway inline-block">
             <IconTree size={26} color="var(--color-accent)" />
           </div>
-          <div>
+          <div className="flex-1">
             <h1 className="text-sm font-bold text-text-primary tracking-wide" style={{ fontFamily: 'var(--font-writing)' }}>
               树 洞
             </h1>
-            <p className="text-[10px] text-text-muted italic">在原野上，对着大树说心事</p>
+            <p className="text-[10px] text-text-muted italic">对着大树诉说你的故事吧</p>
           </div>
+          {onToggleCollapse && (
+            <button
+              onClick={onToggleCollapse}
+              className="w-6 h-6 rounded-md text-text-muted/30 hover:text-text-muted/70 hover:bg-bg-tertiary/50
+                         flex items-center justify-center cursor-pointer transition-all text-xs"
+              title="收起侧边栏"
+            >
+              «
+            </button>
+          )}
         </div>
       </div>
 
@@ -90,6 +117,7 @@ export function Sidebar({
         <NavItem active={currentView === 'dream'} onClick={() => onViewChange('dream')} icon={<IconPalette size={16} />} label="造梦工坊" />
         <NavItem active={currentView === 'timeline'} onClick={() => onViewChange('timeline')} icon={<IconPath size={16} />} label="旅程" />
         <NavItem active={currentView === 'calendar'} onClick={() => onViewChange('calendar')} icon={<IconCalendar size={16} />} label="热力图" />
+        <NavItem active={currentView === 'stories'} onClick={() => onViewChange('stories')} icon={<IconBookOpen size={16} />} label="作品集" />
         <NavItem active={currentView === 'settings'} onClick={() => onViewChange('settings')} icon={<IconGear size={16} />} label="设置" />
       </nav>
 
@@ -204,6 +232,7 @@ export function Sidebar({
         </button>
       </div>
     </aside>
+    </>
   )
 }
 

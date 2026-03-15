@@ -10,6 +10,14 @@ import { useEasterEggs } from '../../hooks/useEasterEggs'
 import { JournalCard } from '../Journal/JournalCard'
 import type { Achievement } from '../../types'
 
+function countWords(text: string): number {
+  const cleaned = text.replace(/<[^>]*>/g, '').trim()
+  if (!cleaned) return 0
+  const cjk = cleaned.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g)?.length ?? 0
+  const latin = cleaned.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').split(/\s+/).filter((w) => w.length > 0).length
+  return cjk + latin
+}
+
 interface DiaryEditorProps {
   onAchievementCheck: (achievements: Achievement[]) => void
 }
@@ -63,7 +71,7 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
     onUpdate: ({ editor }) => {
       const text = editor.getText()
       const html = editor.getHTML()
-      setWordCount(editor.storage.characterCount.characters())
+      setWordCount(countWords(text))
       autoSave({ content: text, contentHtml: html })
       easterEggs.resetIdle()
     },
@@ -87,15 +95,15 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
     const currentContent = editor.getHTML()
     const newContent = activeEntry.contentHtml || activeEntry.content || ''
     if (currentContent !== newContent) {
-      editor.commands.setContent(newContent, false)
+      editor.commands.setContent(newContent, { emitUpdate: false })
     }
   }, [activeEntryId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!activeEntryId && entries.length === 0) {
-      createEntry({ content: '' })
+    if (!activeEntryId && entries.length > 0) {
+      useDiaryStore.getState().setActiveEntry(entries[0].id)
     }
-  }, [activeEntryId, entries.length, createEntry])
+  }, [activeEntryId, entries.length])
 
   const [showJournal, setShowJournal] = useState(false)
 

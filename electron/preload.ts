@@ -22,8 +22,8 @@ const api = {
       ipcRenderer.invoke(IPC.AI_REFLECT, content, config),
     analyzeMood: (content: string, config: any) =>
       ipcRenderer.invoke(IPC.AI_MOOD, content, config),
-    chat: (messages: any[], config: any) =>
-      ipcRenderer.invoke(IPC.AI_CHAT, messages, config),
+    chat: (messages: any[], config: any, options?: { maxTokens?: number; temperature?: number }) =>
+      ipcRenderer.invoke(IPC.AI_CHAT, messages, config, options),
     transcribe: (audioBuffer: ArrayBuffer, apiKey: string) =>
       ipcRenderer.invoke(IPC.AI_TRANSCRIBE, audioBuffer, apiKey),
     tts: (text: string, apiKey: string, voice?: string) =>
@@ -51,6 +51,28 @@ const api = {
     open: (id: string) => ipcRenderer.invoke(IPC.LETTER_OPEN, id),
   },
 
+  media: {
+    read: (filePath: string) => ipcRenderer.invoke(IPC.MEDIA_READ, filePath),
+  },
+
+  stories: {
+    create: (input: any) => ipcRenderer.invoke(IPC.STORY_CREATE, input),
+    get: (id: string) => ipcRenderer.invoke(IPC.STORY_GET, id),
+    getAll: () => ipcRenderer.invoke(IPC.STORY_GET_ALL),
+    update: (input: any) => ipcRenderer.invoke(IPC.STORY_UPDATE, input),
+    delete: (id: string) => ipcRenderer.invoke(IPC.STORY_DELETE, id),
+  },
+
+  chapters: {
+    create: (input: any) => ipcRenderer.invoke(IPC.CHAPTER_CREATE, input),
+    get: (id: string) => ipcRenderer.invoke(IPC.CHAPTER_GET, id),
+    getAll: (storyId: string) => ipcRenderer.invoke(IPC.CHAPTER_GET_ALL, storyId),
+    update: (input: any) => ipcRenderer.invoke(IPC.CHAPTER_UPDATE, input),
+    delete: (id: string) => ipcRenderer.invoke(IPC.CHAPTER_DELETE, id),
+    reorder: (storyId: string, orderedIds: string[]) =>
+      ipcRenderer.invoke(IPC.CHAPTER_REORDER, storyId, orderedIds),
+  },
+
   balloon: {
     pop: () => ipcRenderer.invoke(IPC.BALLOON_POP),
   },
@@ -58,6 +80,11 @@ const api = {
   export: {
     markdown: () => ipcRenderer.invoke(IPC.EXPORT_MARKDOWN),
     json: () => ipcRenderer.invoke(IPC.EXPORT_JSON),
+  },
+
+  onLetterReady: (callback: (letterId: string) => void) => {
+    ipcRenderer.on(IPC.LETTER_NOTIFY, (_, letterId: string) => callback(letterId))
+    return () => { ipcRenderer.removeAllListeners(IPC.LETTER_NOTIFY) }
   },
 }
 

@@ -41,8 +41,8 @@ export class ImageGenService {
       style: 'vivid',
     })
 
-    const imageUrl = response.data[0]?.url
-    const revisedPrompt = response.data[0]?.revised_prompt
+    const imageUrl = response.data?.[0]?.url
+    const revisedPrompt = response.data?.[0]?.revised_prompt
 
     if (imageUrl) {
       const localPath = await this.downloadImage(imageUrl)

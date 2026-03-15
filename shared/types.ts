@@ -4,10 +4,61 @@
 
 // ─── Diary Entry ─────────────────────────────────────────────
 
+export interface VisualStyleGuide {
+  artStyle: string
+  colorPalette: string[]
+  illustrationMood: string
+}
+
+export interface BookPanel {
+  panelIndex: number
+  content: string
+  illustration: string | null
+  illustrationPrompt: string
+  marginDoodle: string | null
+}
+
+export interface BookChapter {
+  chapterIndex: number
+  title: string
+  panels: BookPanel[]
+  mood: string
+  moodScore: number
+  moodColor: string
+  emotionalTags: string[]
+  musicSuggestion: string | null
+  fontStyle: 'handwritten' | 'serif' | 'typewriter'
+  bgTint: string
+  reflection: string | null
+}
+
+export interface JournalBook {
+  title: string
+  subtitle: string | null
+  styleGuide: VisualStyleGuide
+  chapters: BookChapter[]
+  coverIllustration: string | null
+  generatedAt: string
+  narratorVoice: string
+}
+
+/** @deprecated Use JournalBook with chapters/panels instead */
+export interface BookPage {
+  pageIndex: number
+  content: string
+  illustration: string | null
+  fontStyle: 'handwritten' | 'serif' | 'typewriter'
+  bgTint: string
+  marginDoodle: string | null
+  musicSuggestion: string | null
+  mood: string
+}
+
 export interface EntryMedia {
   images: string[]
   audio: string[]
   journalCard: JournalCardData | null
+  journalBook: JournalBook | null
 }
 
 export interface JournalCardData {
@@ -127,6 +178,59 @@ export interface MoodAnalysis {
   tags: string[]
 }
 
+// ─── Story / Chapter (Works) ─────────────────────────────
+
+export interface Story {
+  id: string
+  title: string
+  description: string
+  coverImageUrl: string | null
+  bookData: JournalBook | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Chapter {
+  id: string
+  storyId: string
+  title: string
+  content: string
+  contentHtml: string
+  orderIndex: number
+  media: EntryMedia
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateStoryInput {
+  title: string
+  description?: string
+}
+
+export interface UpdateStoryInput {
+  id: string
+  title?: string
+  description?: string
+  coverImageUrl?: string | null
+  bookData?: JournalBook | null
+}
+
+export interface CreateChapterInput {
+  storyId: string
+  title?: string
+  content?: string
+  orderIndex?: number
+}
+
+export interface UpdateChapterInput {
+  id: string
+  title?: string
+  content?: string
+  contentHtml?: string
+  orderIndex?: number
+  media?: Partial<EntryMedia>
+}
+
 // ─── Settings ────────────────────────────────────────────────
 
 export type ThemeId = 'prairie' | 'monet' | 'matisse' | 'vermeer' | 'wyeth' | 'dawn'
@@ -194,4 +298,20 @@ export const IPC = {
 
   EXPORT_MARKDOWN: 'export:markdown',
   EXPORT_JSON: 'export:json',
+
+  MEDIA_READ: 'media:read',
+
+  LETTER_NOTIFY: 'letter:notify',
+
+  STORY_CREATE: 'story:create',
+  STORY_GET: 'story:get',
+  STORY_GET_ALL: 'story:getAll',
+  STORY_UPDATE: 'story:update',
+  STORY_DELETE: 'story:delete',
+  CHAPTER_CREATE: 'chapter:create',
+  CHAPTER_GET: 'chapter:get',
+  CHAPTER_GET_ALL: 'chapter:getAll',
+  CHAPTER_UPDATE: 'chapter:update',
+  CHAPTER_DELETE: 'chapter:delete',
+  CHAPTER_REORDER: 'chapter:reorder',
 } as const
