@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef } from 'react'
-import { motion } from 'framer-motion'
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { useDiaryStore } from '../stores/diary-store'
 import { format } from 'date-fns'
 import {
@@ -214,6 +214,9 @@ export function Sidebar({
         )}
       </div>
 
+      {/* Midnight stranger */}
+      <MidnightStranger />
+
       {/* Export buttons at bottom */}
       <div className="px-3 py-3 border-t border-border/50 titlebar-no-drag flex gap-2">
         <button
@@ -256,5 +259,43 @@ function NavItem({
       <span className="w-4 flex items-center justify-center shrink-0">{icon}</span>
       <span style={{ fontFamily: 'var(--font-writing)' }}>{label}</span>
     </button>
+  )
+}
+
+function MidnightStranger() {
+  const [msg, setMsg] = useState<string | null>(null)
+  const [dismissed, setDismissed] = useState(false)
+
+  useEffect(() => {
+    const check = () => {
+      const h = new Date().getHours()
+      if (h >= 2 && h < 4 && Math.random() < 0.1 && !dismissed) {
+        const n = 3 + Math.floor(Math.random() * 40)
+        setMsg(`此刻，还有 ${n} 个创业者在某个车库里写着同样孤独的文字。`)
+      }
+    }
+    check()
+    const timer = setInterval(check, 60000)
+    return () => clearInterval(timer)
+  }, [dismissed])
+
+  if (!msg) return null
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        className="px-4 py-2 cursor-pointer"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 2 }}
+        onClick={() => { setMsg(null); setDismissed(true) }}
+      >
+        <p className="text-[10px] text-text-muted/20 italic leading-relaxed"
+          style={{ fontFamily: 'var(--font-writing)' }}>
+          {msg}
+        </p>
+      </motion.div>
+    </AnimatePresence>
   )
 }

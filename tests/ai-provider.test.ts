@@ -133,13 +133,67 @@ describe('OpenAI Provider — chat (mocked)', () => {
   })
 
   it('returns empty string when no choices', async () => {
-    const provider = createAIProvider({ type: 'openai', apiKey: 'key' })
+    const provider = createAIProvider({ type: 'openai', apiKey: 'key', model: 'gpt-4o' })
     ;(provider as any).client = {
       chat: { completions: { create: vi.fn().mockResolvedValue({ choices: [] }) } },
     }
 
     const result = await provider.chat([{ role: 'user', content: 'test' }])
     expect(result).toBe('')
+  })
+
+  it('uses Responses API for gpt-5.x models', async () => {
+    const mockCreate = vi.fn().mockResolvedValue({ output_text: '来自Responses API' })
+    const provider = createAIProvider({ type: 'openai', apiKey: 'key', model: 'gpt-5.4' })
+    ;(provider as any).client = {
+      responses: { create: mockCreate },
+    }
+
+    const result = await provider.chat([
+      { role: 'system', content: 'You are helpful' },
+      { role: 'user', content: 'Hello' },
+    ])
+
+    expect(result).toBe('来自Responses API')
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gpt-5.4',
+        instructions: 'You are helpful',
+        input: [{ role: 'user', content: 'Hello' }],
+      })
+    )
+  })
+
+  it('returns empty string when Responses API returns no output_text', async () => {
+    const provider = createAIProvider({ type: 'openai', apiKey: 'key', model: 'gpt-5.4' })
+    ;(provider as any).client = {
+      responses: { create: vi.fn().mockResolvedValue({ output_text: null }) },
+    }
+
+    const result = await provider.chat([{ role: 'user', content: 'test' }])
+    expect(result).toBe('')
+  })
+
+  it('uses Responses API for o3/o4 models', async () => {
+    const mockCreate = vi.fn().mockResolvedValue({ output_text: 'o4 response' })
+    const provider = createAIProvider({ type: 'openai', apiKey: 'key', model: 'o4-mini' })
+    ;(provider as any).client = { responses: { create: mockCreate } }
+
+    const result = await provider.chat([{ role: 'user', content: 'test' }])
+    expect(result).toBe('o4 response')
+    expect(mockCreate).toHaveBeenCalled()
+  })
+
+  it('uses Chat Completions for gpt-4 models', async () => {
+    const mockCreate = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: 'gpt-4o response' } }],
+    })
+    const provider = createAIProvider({ type: 'openai', apiKey: 'key', model: 'gpt-4o' })
+    ;(provider as any).client = { chat: { completions: { create: mockCreate } } }
+
+    const result = await provider.chat([{ role: 'user', content: 'test' }])
+    expect(result).toBe('gpt-4o response')
+    expect(mockCreate).toHaveBeenCalled()
   })
 })
 
@@ -229,18 +283,10 @@ describe('AI Provider — analyzeMood (mocked)', () => {
   it('parses mood JSON response', async () => {
     const provider = createAIProvider({ type: 'openai', apiKey: 'key' })
     ;(provider as any).client = {
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue({
-            choices: [
-              {
-                message: {
-                  content: '{"score": 0.5, "tags": ["希望", "期待"]}',
-                },
-              },
-            ],
-          }),
-        },
+      responses: {
+        create: vi.fn().mockResolvedValue({
+          output_text: '{"score": 0.5, "tags": ["希望", "期待"]}',
+        }),
       },
     }
 
@@ -253,12 +299,10 @@ describe('AI Provider — analyzeMood (mocked)', () => {
   it('returns default mood when JSON parsing fails', async () => {
     const provider = createAIProvider({ type: 'openai', apiKey: 'key' })
     ;(provider as any).client = {
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue({
-            choices: [{ message: { content: 'not valid json at all' } }],
-          }),
-        },
+      responses: {
+        create: vi.fn().mockResolvedValue({
+          output_text: 'not valid json at all',
+        }),
       },
     }
 
@@ -271,12 +315,10 @@ describe('AI Provider — analyzeMood (mocked)', () => {
   it('clamps mood score to [-1, 1] range', async () => {
     const provider = createAIProvider({ type: 'openai', apiKey: 'key' })
     ;(provider as any).client = {
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue({
-            choices: [{ message: { content: '{"score": 5.0, "tags": ["超级开心"]}' } }],
-          }),
-        },
+      responses: {
+        create: vi.fn().mockResolvedValue({
+          output_text: '{"score": 5.0, "tags": ["超级开心"]}',
+        }),
       },
     }
 

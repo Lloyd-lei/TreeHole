@@ -11,6 +11,7 @@ import { initEncryption, decryptBuffer } from './services/crypto'
 import type {
   AIProviderConfig, CreateEntryInput, UpdateEntryInput,
   CreateStoryInput, UpdateStoryInput, CreateChapterInput, UpdateChapterInput,
+  CreateSlotInput, UpdateSlotInput,
 } from '../shared/types'
 import { IPC, DEFAULT_SETTINGS } from '../shared/types'
 
@@ -199,27 +200,48 @@ function registerIPCHandlers(): void {
   ipcMain.handle(IPC.LETTER_OPEN, (_, id: string) => db.openFutureLetter(id))
 
   // ─── Multimodal AI ─────────────────────────────────
-  const resolveApiKey = (key?: string) => key || process.env.OPENAI_API_KEY || ''
+  function resolveMultimodalConfig(config: AIProviderConfig): { apiKey: string; baseUrl?: string } {
+    const resolved = resolveAIConfig(config)
+    return { apiKey: resolved.apiKey || '', baseUrl: resolved.baseUrl || undefined }
+  }
 
-  ipcMain.handle(IPC.AI_TRANSCRIBE, async (_, audioBuffer: ArrayBuffer, apiKey: string) => {
-    const voice = new VoiceService(resolveApiKey(apiKey))
+  ipcMain.handle(IPC.AI_TRANSCRIBE, async (_, audioBuffer: ArrayBuffer, config: AIProviderConfig) => {
+    const { apiKey, baseUrl } = resolveMultimodalConfig(config)
+    const voice = new VoiceService(apiKey, baseUrl)
     return voice.transcribeBuffer(Buffer.from(audioBuffer))
   })
 
-  ipcMain.handle(IPC.AI_TTS, async (_, text: string, apiKey: string, voice?: string) => {
-    const svc = new VoiceService(resolveApiKey(apiKey))
+  ipcMain.handle(IPC.AI_TTS, async (_, text: string, config: AIProviderConfig, voice?: string) => {
+    const { apiKey, baseUrl } = resolveMultimodalConfig(config)
+    const svc = new VoiceService(apiKey, baseUrl)
     const filePath = await svc.textToSpeechFile(text, { voice: voice as any })
     return filePath
   })
 
-  ipcMain.handle(IPC.AI_GENERATE_IMAGE, async (_, content: string, mood: string, apiKey: string) => {
-    const imageGen = new ImageGenService(resolveApiKey(apiKey))
+  ipcMain.handle(IPC.AI_GENERATE_IMAGE, async (_, content: string, mood: string, config: AIProviderConfig) => {
+    const { apiKey, baseUrl } = resolveMultimodalConfig(config)
+    const imageGen = new ImageGenService(apiKey, baseUrl)
     return imageGen.generateMoodArt(content, mood)
   })
 
-  ipcMain.handle(IPC.AI_DESCRIBE_IMAGE, async (_, imagePath: string, apiKey: string) => {
-    const imageGen = new ImageGenService(resolveApiKey(apiKey))
+  ipcMain.handle(IPC.AI_DESCRIBE_IMAGE, async (_, imagePath: string, config: AIProviderConfig) => {
+    const { apiKey, baseUrl } = resolveMultimodalConfig(config)
+    const imageGen = new ImageGenService(apiKey, baseUrl)
     return imageGen.describeImage(imagePath)
+  })
+
+  ipcMain.handle(IPC.AI_TEST, async (_, config: AIProviderConfig) => {
+    try {
+      const provider = createAIProvider(resolveAIConfig(config))
+      const available = await provider.isAvailable()
+      return { ok: available, error: available ? null : 'Model not reachable' }
+    } catch (err: any) {
+      return { ok: false, error: err.message || 'Connection failed' }
+    }
+  })
+
+  ipcMain.handle(IPC.AI_HAS_ENV_KEY, () => {
+    return !!process.env.OPENAI_API_KEY
   })
 
   // ─── Extended Diary Queries ────────────────────────
@@ -313,6 +335,15 @@ function registerIPCHandlers(): void {
   ipcMain.handle(IPC.CHAPTER_UPDATE, (_, input: UpdateChapterInput) => db.updateChapter(input))
   ipcMain.handle(IPC.CHAPTER_DELETE, (_, id: string) => db.deleteChapter(id))
   ipcMain.handle(IPC.CHAPTER_REORDER, (_, storyId: string, orderedIds: string[]) => db.reorderChapters(storyId, orderedIds))
+
+  // ─── Slots ──────────────────────────────────────────
+  ipcMain.handle(IPC.SLOT_CREATE, (_, input: CreateSlotInput) => db.createSlot(input))
+  ipcMain.handle(IPC.SLOT_GET, (_, id: string) => db.getSlot(id))
+  ipcMain.handle(IPC.SLOT_GET_ALL, (_, chapterIdOrStoryId: string, byStory?: boolean) =>
+    byStory ? db.getSlotsByStory(chapterIdOrStoryId) : db.getSlotsByChapter(chapterIdOrStoryId))
+  ipcMain.handle(IPC.SLOT_UPDATE, (_, input: UpdateSlotInput) => db.updateSlot(input))
+  ipcMain.handle(IPC.SLOT_DELETE, (_, id: string) => db.deleteSlot(id))
+  ipcMain.handle(IPC.SLOT_REORDER, (_, chapterId: string, orderedIds: string[]) => db.reorderSlots(chapterId, orderedIds))
 }
 
 let letterCheckTimer: ReturnType<typeof setInterval> | null = null

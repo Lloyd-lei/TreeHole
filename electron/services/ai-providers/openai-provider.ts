@@ -18,10 +18,30 @@ export class OpenAIProvider implements AIProvider {
       apiKey: config.apiKey,
       baseURL: config.baseUrl || undefined,
     })
-    this.model = config.model || 'gpt-4o'
+    this.model = config.model || 'gpt-5.4'
+  }
+
+  private useResponsesAPI(): boolean {
+    return /^gpt-5/.test(this.model) || /^o[34]/.test(this.model)
   }
 
   async chat(messages: AIMessage[], options?: ChatOptions): Promise<string> {
+    if (this.useResponsesAPI()) {
+      const sysMsg = messages.find((m) => m.role === 'system')
+      const nonSysMessages = messages.filter((m) => m.role !== 'system')
+
+      const response = await this.client.responses.create({
+        model: this.model,
+        instructions: sysMsg?.content || undefined,
+        input: nonSysMessages.map((m) => ({
+          role: m.role as 'user' | 'assistant',
+          content: m.content,
+        })),
+        max_output_tokens: options?.maxTokens ?? 1000,
+      })
+      return response.output_text ?? ''
+    }
+
     const response = await this.client.chat.completions.create({
       model: this.model,
       messages: messages.map((m) => ({ role: m.role, content: m.content })),

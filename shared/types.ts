@@ -178,7 +178,9 @@ export interface MoodAnalysis {
   tags: string[]
 }
 
-// ─── Story / Chapter (Works) ─────────────────────────────
+// ─── Story / Chapter / Slot (Works Pipeline) ────────────
+
+export type PipelineState = 'draft' | 'storyboarding' | 'screenplay' | 'complete'
 
 export interface Story {
   id: string
@@ -186,6 +188,7 @@ export interface Story {
   description: string
   coverImageUrl: string | null
   bookData: JournalBook | null
+  pipelineState: PipelineState
   createdAt: string
   updatedAt: string
 }
@@ -202,6 +205,61 @@ export interface Chapter {
   updatedAt: string
 }
 
+export interface StoryboardData {
+  sceneHeading: string
+  visualDescription: string
+  mood: string[]
+  moodScore: number
+  moodColor: string
+  cameraDirection: string
+  musicCue: string
+  characters: string[]
+  estimatedDuration: number
+  transitionIn: string
+  transitionOut: string
+  confirmed: boolean
+}
+
+export interface ScreenplayData {
+  sceneNumber: number
+  actNumber: number
+  formattedScript: string
+  dialogues: { character: string; line: string; parenthetical?: string }[]
+  actionLines: string[]
+  confirmed: boolean
+  revision: number
+}
+
+export interface Slot {
+  id: string
+  chapterId: string
+  storyId: string
+  rawContent: string
+  rawContentHtml: string
+  storyboardData: StoryboardData | null
+  screenplayData: ScreenplayData | null
+  orderIndex: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateSlotInput {
+  chapterId: string
+  storyId: string
+  rawContent?: string
+  rawContentHtml?: string
+  orderIndex?: number
+}
+
+export interface UpdateSlotInput {
+  id: string
+  rawContent?: string
+  rawContentHtml?: string
+  storyboardData?: StoryboardData | null
+  screenplayData?: ScreenplayData | null
+  orderIndex?: number
+}
+
 export interface CreateStoryInput {
   title: string
   description?: string
@@ -213,6 +271,7 @@ export interface UpdateStoryInput {
   description?: string
   coverImageUrl?: string | null
   bookData?: JournalBook | null
+  pipelineState?: PipelineState
 }
 
 export interface CreateChapterInput {
@@ -252,7 +311,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: {
     type: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o',
+    model: 'gpt-5.4',
   },
   encryptionEnabled: false,
   soundEnabled: false,
@@ -277,6 +336,8 @@ export const IPC = {
   AI_GENERATE_IMAGE: 'ai:generateImage',
   AI_TRANSCRIBE: 'ai:transcribe',
   AI_TTS: 'ai:tts',
+  AI_TEST: 'ai:test',
+  AI_HAS_ENV_KEY: 'ai:hasEnvKey',
 
   ACHIEVEMENT_CHECK: 'achievement:check',
   ACHIEVEMENT_GET_ALL: 'achievement:getAll',
@@ -314,4 +375,11 @@ export const IPC = {
   CHAPTER_UPDATE: 'chapter:update',
   CHAPTER_DELETE: 'chapter:delete',
   CHAPTER_REORDER: 'chapter:reorder',
+
+  SLOT_CREATE: 'slot:create',
+  SLOT_GET: 'slot:get',
+  SLOT_GET_ALL: 'slot:getAll',
+  SLOT_UPDATE: 'slot:update',
+  SLOT_DELETE: 'slot:delete',
+  SLOT_REORDER: 'slot:reorder',
 } as const

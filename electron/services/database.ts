@@ -10,15 +10,21 @@ import type {
   Achievement,
   Story,
   Chapter,
+  Slot,
   CreateStoryInput,
   UpdateStoryInput,
   CreateChapterInput,
   UpdateChapterInput,
+  CreateSlotInput,
+  UpdateSlotInput,
   EntryMedia,
+  PipelineState,
+  StoryboardData,
+  ScreenplayData,
 } from '../../shared/types'
 import { encrypt, decrypt, isEncryptionReady } from './crypto'
 
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 const DEFAULT_MEDIA = JSON.stringify({ images: [], audio: [], journalCard: null, journalBook: null })
 
@@ -99,6 +105,21 @@ export class DiaryDatabase {
         FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
       );
 
+      CREATE TABLE IF NOT EXISTS slots (
+        id TEXT PRIMARY KEY,
+        chapter_id TEXT NOT NULL,
+        story_id TEXT NOT NULL,
+        raw_content TEXT NOT NULL DEFAULT '',
+        raw_content_html TEXT NOT NULL DEFAULT '',
+        storyboard_data TEXT,
+        screenplay_data TEXT,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (chapter_id) REFERENCES chapters(id) ON DELETE CASCADE,
+        FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+      );
+
       CREATE TABLE IF NOT EXISTS schema_version (
         version INTEGER NOT NULL
       );
@@ -120,36 +141,88 @@ export class DiaryDatabase {
       return cols.some((c) => c.name === col)
     }
 
+    const tableExists = (name: string) => {
+      const row = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name) as any
+      return !!row
+    }
+
     if (!hasColumn('entries', 'media')) {
       this.db.exec(`ALTER TABLE entries ADD COLUMN media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}'`)
     }
 
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS stories (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL DEFAULT '',
-        description TEXT NOT NULL DEFAULT '',
-        cover_image_url TEXT,
-        book_data TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS chapters (
-        id TEXT PRIMARY KEY,
-        story_id TEXT NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        content TEXT NOT NULL DEFAULT '',
-        content_html TEXT NOT NULL DEFAULT '',
-        order_index INTEGER NOT NULL DEFAULT 0,
-        media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
-      );
-    `)
+    if (!tableExists('stories')) {
+      this.db.exec(`
+        CREATE TABLE stories (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          cover_image_url TEXT,
+          book_data TEXT,
+          pipeline_state TEXT NOT NULL DEFAULT 'draft',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `)
+    }
+    if (!tableExists('chapters')) {
+      this.db.exec(`
+        CREATE TABLE chapters (
+          id TEXT PRIMARY KEY,
+          story_id TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          content TEXT NOT NULL DEFAULT '',
+          content_html TEXT NOT NULL DEFAULT '',
+          order_index INTEGER NOT NULL DEFAULT 0,
+          media TEXT NOT NULL DEFAULT '${DEFAULT_MEDIA}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+        );
+      `)
+    }
 
     if (!hasColumn('stories', 'book_data')) {
       this.db.exec('ALTER TABLE stories ADD COLUMN book_data TEXT')
+    }
+
+    if (!hasColumn('stories', 'pipeline_state')) {
+      this.db.exec("ALTER TABLE stories ADD COLUMN pipeline_state TEXT NOT NULL DEFAULT 'draft'")
+    }
+
+    if (!tableExists('slots')) {
+      this.db.exec(`
+        CREATE TABLE slots (
+          id TEXT PRIMARY KEY,
+          chapter_id TEXT NOT NULL,
+          story_id TEXT NOT NULL,
+          raw_content TEXT NOT NULL DEFAULT '',
+          raw_content_html TEXT NOT NULL DEFAULT '',
+          storyboard_data TEXT,
+          screenplay_data TEXT,
+          order_index INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (chapter_id) REFERENCES chapters(id) ON DELETE CASCADE,
+          FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+        );
+      `)
+    }
+
+    // v4→v5: migrate existing chapter content into slots
+    if (currentVersion < 5) {
+      const chaptersWithContent = this.db.prepare(
+        "SELECT id, story_id, content, content_html FROM chapters WHERE content != '' AND content IS NOT NULL"
+      ).all() as any[]
+      const insertSlot = this.db.prepare(
+        'INSERT OR IGNORE INTO slots (id, chapter_id, story_id, raw_content, raw_content_html, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)'
+      )
+      const now = new Date().toISOString()
+      for (const ch of chaptersWithContent) {
+        const existingSlot = this.db.prepare('SELECT id FROM slots WHERE chapter_id = ?').get(ch.id) as any
+        if (!existingSlot) {
+          insertSlot.run(uuidv4(), ch.id, ch.story_id, ch.content, ch.content_html || '', 0, now, now)
+        }
+      }
     }
 
     if (currentVersion < SCHEMA_VERSION) {
@@ -505,12 +578,13 @@ export class DiaryDatabase {
     const now = new Date().toISOString()
     const bookData = input.bookData !== undefined ? input.bookData : existing.bookData
     this.db.prepare(
-      'UPDATE stories SET title = ?, description = ?, cover_image_url = ?, book_data = ?, updated_at = ? WHERE id = ?'
+      'UPDATE stories SET title = ?, description = ?, cover_image_url = ?, book_data = ?, pipeline_state = ?, updated_at = ? WHERE id = ?'
     ).run(
       enc(input.title ?? existing.title),
       enc(input.description ?? existing.description),
       input.coverImageUrl !== undefined ? input.coverImageUrl : existing.coverImageUrl,
       bookData ? enc(JSON.stringify(bookData)) : null,
+      input.pipelineState ?? existing.pipelineState,
       now,
       input.id
     )
@@ -595,6 +669,92 @@ export class DiaryDatabase {
     orderedIds.forEach((id, i) => stmt.run(i, id, storyId))
   }
 
+  // ─── Slots ──────────────────────────────────────────
+
+  createSlot(input: CreateSlotInput): Slot {
+    const id = uuidv4()
+    const now = new Date().toISOString()
+    const maxOrder = (this.db.prepare(
+      'SELECT MAX(order_index) as mx FROM slots WHERE chapter_id = ?'
+    ).get(input.chapterId) as any)?.mx ?? -1
+    const orderIndex = input.orderIndex ?? (maxOrder + 1)
+    this.db.prepare(
+      'INSERT INTO slots (id, chapter_id, story_id, raw_content, raw_content_html, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, input.chapterId, input.storyId, enc(input.rawContent ?? ''), enc(input.rawContentHtml ?? ''), orderIndex, now, now)
+    return this.getSlot(id)!
+  }
+
+  getSlot(id: string): Slot | null {
+    const row = this.db.prepare('SELECT * FROM slots WHERE id = ?').get(id) as any
+    return row ? this.rowToSlot(row) : null
+  }
+
+  getSlotsByChapter(chapterId: string): Slot[] {
+    const rows = this.db.prepare(
+      'SELECT * FROM slots WHERE chapter_id = ? ORDER BY order_index ASC'
+    ).all(chapterId) as any[]
+    return rows.map((r) => this.rowToSlot(r))
+  }
+
+  getSlotsByStory(storyId: string): Slot[] {
+    const rows = this.db.prepare(
+      `SELECT s.* FROM slots s
+       JOIN chapters c ON s.chapter_id = c.id
+       WHERE s.story_id = ?
+       ORDER BY c.order_index ASC, s.order_index ASC`
+    ).all(storyId) as any[]
+    return rows.map((r) => this.rowToSlot(r))
+  }
+
+  updateSlot(input: UpdateSlotInput): Slot | null {
+    const existing = this.getSlot(input.id)
+    if (!existing) return null
+    const now = new Date().toISOString()
+    const sbData = input.storyboardData !== undefined ? input.storyboardData : existing.storyboardData
+    const spData = input.screenplayData !== undefined ? input.screenplayData : existing.screenplayData
+    this.db.prepare(
+      'UPDATE slots SET raw_content = ?, raw_content_html = ?, storyboard_data = ?, screenplay_data = ?, order_index = ?, updated_at = ? WHERE id = ?'
+    ).run(
+      enc(input.rawContent ?? existing.rawContent),
+      enc(input.rawContentHtml ?? existing.rawContentHtml),
+      sbData ? enc(JSON.stringify(sbData)) : null,
+      spData ? enc(JSON.stringify(spData)) : null,
+      input.orderIndex ?? existing.orderIndex,
+      now,
+      input.id
+    )
+    return this.getSlot(input.id)
+  }
+
+  deleteSlot(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM slots WHERE id = ?').run(id)
+    return result.changes > 0
+  }
+
+  reorderSlots(chapterId: string, orderedIds: string[]): void {
+    const stmt = this.db.prepare('UPDATE slots SET order_index = ? WHERE id = ? AND chapter_id = ?')
+    orderedIds.forEach((id, i) => stmt.run(i, id, chapterId))
+  }
+
+  private rowToSlot(row: any): Slot {
+    let storyboardData: StoryboardData | null = null
+    let screenplayData: ScreenplayData | null = null
+    try { if (row.storyboard_data) storyboardData = JSON.parse(dec(row.storyboard_data)) } catch { /* */ }
+    try { if (row.screenplay_data) screenplayData = JSON.parse(dec(row.screenplay_data)) } catch { /* */ }
+    return {
+      id: row.id,
+      chapterId: row.chapter_id,
+      storyId: row.story_id,
+      rawContent: dec(row.raw_content),
+      rawContentHtml: dec(row.raw_content_html),
+      storyboardData,
+      screenplayData,
+      orderIndex: row.order_index,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
+
   private rowToStory(row: any): Story {
     let bookData = null
     try {
@@ -606,6 +766,7 @@ export class DiaryDatabase {
       description: dec(row.description),
       coverImageUrl: row.cover_image_url,
       bookData,
+      pipelineState: (row.pipeline_state as PipelineState) || 'draft',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }

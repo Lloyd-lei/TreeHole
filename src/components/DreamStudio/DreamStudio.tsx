@@ -12,7 +12,8 @@ export function DreamStudio() {
     return s.entries.find((e) => e.id === id)
   })
   const settings = useSettingsStore((s) => s.settings)
-  const apiKey = settings.aiProvider.apiKey
+  const aiConfig = settings.aiProvider
+  const needsKey = aiConfig.type === 'openai' || aiConfig.type === 'anthropic' || aiConfig.type === 'custom'
 
   return (
     <div className="h-full flex flex-col px-16 py-8 overflow-y-auto">
@@ -38,23 +39,23 @@ export function DreamStudio() {
           ))}
         </div>
 
-        {!apiKey && settings.aiProvider.type === 'openai' && (
+        {needsKey && !aiConfig.apiKey && (
           <div className="bg-accent/10 text-accent rounded-xl p-4 mb-6 text-sm">
-            造梦工坊需要 OpenAI API Key。请在设置中配置。
+            造梦工坊需要 API Key。请在设置中配置，或在 .env 文件中设置 OPENAI_API_KEY。
           </div>
         )}
 
         <AnimatePresence mode="wait">
-          {tab === 'voice' && <VoiceRecorder key="voice" apiKey={apiKey ?? ''} />}
+          {tab === 'voice' && <VoiceRecorder key="voice" config={aiConfig} />}
           {tab === 'image' && (
             <ImageGenerator
               key="image"
-              apiKey={apiKey ?? ''}
+              config={aiConfig}
               content={activeEntry?.content ?? ''}
             />
           )}
           {tab === 'tts' && (
-            <TTSPlayer key="tts" apiKey={apiKey ?? ''} content={activeEntry?.content ?? ''} />
+            <TTSPlayer key="tts" config={aiConfig} content={activeEntry?.content ?? ''} />
           )}
         </AnimatePresence>
       </div>
@@ -62,7 +63,7 @@ export function DreamStudio() {
   )
 }
 
-function VoiceRecorder({ apiKey }: { apiKey: string }) {
+function VoiceRecorder({ config }: { config: any }) {
   const [isRecording, setIsRecording] = useState(false)
   const [transcript, setTranscript] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -85,7 +86,7 @@ function VoiceRecorder({ apiKey }: { apiKey: string }) {
         setIsLoading(true)
         setError(null)
         try {
-          const result = await window.api.ai.transcribe(buffer, apiKey)
+          const result = await window.api.ai.transcribe(buffer, config)
           setTranscript(result.text)
           if (activeEntryId && result.text) {
             const entry = useDiaryStore.getState().entries.find((e) => e.id === activeEntryId)
@@ -104,7 +105,7 @@ function VoiceRecorder({ apiKey }: { apiKey: string }) {
     } catch (err: any) {
       setError('无法访问麦克风: ' + err.message)
     }
-  }, [apiKey, activeEntryId, updateEntry])
+  }, [config, activeEntryId, updateEntry])
 
   const stopRecording = useCallback(() => {
     mediaRecorderRef.current?.stop()
@@ -153,7 +154,7 @@ function VoiceRecorder({ apiKey }: { apiKey: string }) {
   )
 }
 
-function ImageGenerator({ apiKey, content }: { apiKey: string; content: string }) {
+function ImageGenerator({ config, content }: { config: any; content: string }) {
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -164,7 +165,7 @@ function ImageGenerator({ apiKey, content }: { apiKey: string; content: string }
     setIsLoading(true)
     setError(null)
     try {
-      const result = await window.api.ai.generateImage(content, '根据日记内容感知情绪', apiKey)
+      const result = await window.api.ai.generateImage(content, '根据日记内容感知情绪', config)
       const url = result.localPath ? `file://${result.localPath}` : result.url
       setImageUrl(url)
 
@@ -181,7 +182,7 @@ function ImageGenerator({ apiKey, content }: { apiKey: string; content: string }
     } finally {
       setIsLoading(false)
     }
-  }, [content, apiKey, activeEntryId, entries, updateEntry])
+  }, [content, config, activeEntryId, entries, updateEntry])
 
   return (
     <motion.div
@@ -223,7 +224,7 @@ function ImageGenerator({ apiKey, content }: { apiKey: string; content: string }
   )
 }
 
-function TTSPlayer({ apiKey, content }: { apiKey: string; content: string }) {
+function TTSPlayer({ config, content }: { config: any; content: string }) {
   const [isLoading, setIsLoading] = useState(false)
   const [audioSrc, setAudioSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -245,7 +246,7 @@ function TTSPlayer({ apiKey, content }: { apiKey: string; content: string }) {
     setIsLoading(true)
     setError(null)
     try {
-      const filePath = await window.api.ai.tts(text, apiKey, selectedVoice)
+      const filePath = await window.api.ai.tts(text, config, selectedVoice)
       setAudioSrc(`file://${filePath}`)
 
       if (activeEntryId && filePath) {
@@ -261,7 +262,7 @@ function TTSPlayer({ apiKey, content }: { apiKey: string; content: string }) {
     } finally {
       setIsLoading(false)
     }
-  }, [content, apiKey, selectedVoice, activeEntryId, entries, updateEntry])
+  }, [content, config, selectedVoice, activeEntryId, entries, updateEntry])
 
   return (
     <motion.div

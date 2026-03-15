@@ -1,3 +1,4 @@
+import { useState, useEffect, useCallback } from 'react'
 import { useSettingsStore } from '../../stores/settings-store'
 import {
   IconGear, IconBrush, IconGlobe, IconLock, IconVolume, IconBookOpen,
@@ -24,6 +25,34 @@ const ACCENT_MAP: Record<ThemeId, string> = {
 
 export function SettingsPanel() {
   const { settings, updateSettings, updateAIProvider } = useSettingsStore()
+  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle')
+  const [testError, setTestError] = useState<string | null>(null)
+  const [hasEnvKey, setHasEnvKey] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    window.api.ai.hasEnvKey().then(setHasEnvKey).catch(() => setHasEnvKey(false))
+  }, [])
+
+  const testConnection = useCallback(async () => {
+    setTestStatus('testing')
+    setTestError(null)
+    try {
+      const result = await window.api.ai.testConnection(settings.aiProvider)
+      if (result.ok) {
+        setTestStatus('ok')
+      } else {
+        setTestStatus('error')
+        setTestError(result.error || 'Unknown error')
+      }
+    } catch (err: any) {
+      setTestStatus('error')
+      setTestError(err.message || 'Connection failed')
+    }
+  }, [settings.aiProvider])
+
+  const needsKey = settings.aiProvider.type === 'openai'
+    || settings.aiProvider.type === 'anthropic'
+    || settings.aiProvider.type === 'custom'
 
   return (
     <div className="max-w-2xl mx-auto px-12 py-8 space-y-6">
@@ -113,14 +142,12 @@ export function SettingsPanel() {
               <Input
                 value={settings.aiProvider.model ?? ''}
                 onChange={(v) => updateAIProvider({ model: v })}
-                placeholder={settings.aiProvider.type === 'ollama' ? 'qwen2.5:7b' : 'gpt-4o'}
+                placeholder={settings.aiProvider.type === 'ollama' ? 'qwen2.5:7b' : 'gpt-5.4'}
               />
             </div>
           </div>
 
-          {(settings.aiProvider.type === 'openai' ||
-            settings.aiProvider.type === 'anthropic' ||
-            settings.aiProvider.type === 'custom') && (
+          {needsKey && (
             <div>
               <Label>API Key</Label>
               <Input
@@ -129,11 +156,40 @@ export function SettingsPanel() {
                 placeholder="sk-..."
                 type="password"
               />
-              <p className="text-[10px] text-text-muted/40 mt-1 italic">
-                留空则自动使用 .env 文件中的 OPENAI_API_KEY
-              </p>
+              <div className="flex items-center gap-2 mt-1.5">
+                {hasEnvKey && !settings.aiProvider.apiKey && (
+                  <span className="text-[10px] text-accent/60 italic">
+                    .env 中已配置 OPENAI_API_KEY
+                  </span>
+                )}
+                {!hasEnvKey && !settings.aiProvider.apiKey && (
+                  <span className="text-[10px] text-text-muted/40 italic">
+                    留空则自动使用 .env 文件中的 OPENAI_API_KEY
+                  </span>
+                )}
+              </div>
             </div>
           )}
+
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              onClick={testConnection}
+              disabled={testStatus === 'testing'}
+              className="px-4 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer border
+                         border-border/30 hover:border-accent/30 hover:text-accent text-text-secondary
+                         disabled:opacity-40"
+            >
+              {testStatus === 'testing' ? '连接中...' : '测试 AI 连接'}
+            </button>
+            {testStatus === 'ok' && (
+              <span className="text-[11px] text-green-500">连接成功</span>
+            )}
+            {testStatus === 'error' && (
+              <span className="text-[11px] text-red-400" title={testError ?? ''}>
+                连接失败{testError ? `：${testError.slice(0, 50)}` : ''}
+              </span>
+            )}
+          </div>
         </div>
       </Section>
 

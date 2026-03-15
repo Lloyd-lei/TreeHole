@@ -12,4 +12,9 @@ vi.mock('electron', () => ({
       return os.tmpdir()
     },
   },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: (text: string) => Buffer.from(text),
+    decryptString: (buf: Buffer) => buf.toString(),
+  },
 }))

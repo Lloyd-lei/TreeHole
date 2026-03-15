@@ -13,7 +13,7 @@ export function createAIProvider(config: AIProviderConfig): AIProvider {
       return new OpenAIProvider({
         baseUrl: config.baseUrl || 'https://api.openai.com/v1',
         apiKey: config.apiKey,
-        model: config.model || 'gpt-4o',
+        model: config.model || 'gpt-5.4',
       })
 
     case 'ollama':

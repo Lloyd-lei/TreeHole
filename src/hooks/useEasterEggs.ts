@@ -8,6 +8,7 @@ interface EasterEggState {
   quote: string | null
   showFlash: boolean
   flashMessage: string | null
+  echoText: string | null
 }
 
 const PHILOSOPHICAL_QUOTES = [
@@ -40,6 +41,7 @@ export function useEasterEggs(editorContent: string) {
     quote: null,
     showFlash: false,
     flashMessage: null,
+    echoText: null,
   })
 
   const lastActivityRef = useRef(Date.now())
@@ -73,6 +75,9 @@ export function useEasterEggs(editorContent: string) {
     }
   }, [state.showBreathing, state.showQuote])
 
+  const echoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const prevContentRef = useRef('')
+
   useEffect(() => {
     if (!editorContent) return
 
@@ -88,6 +93,21 @@ export function useEasterEggs(editorContent: string) {
         break
       }
     }
+
+    if (editorContent.endsWith('...') || editorContent.endsWith('……')) {
+      const lines = prevContentRef.current.replace(/<[^>]*>/g, '').split('\n').filter((l) => l.trim())
+      const prevLine = lines.length > 0 ? lines[lines.length - 1].trim() : null
+      if (prevLine && prevLine.length > 2 && prevLine !== '...' && prevLine !== '……') {
+        if (echoTimerRef.current) clearTimeout(echoTimerRef.current)
+        echoTimerRef.current = setTimeout(() => {
+          setState((s) => ({ ...s, echoText: prevLine }))
+          setTimeout(() => setState((s) => ({ ...s, echoText: null })), 5000)
+        }, 2500)
+      }
+    } else {
+      if (echoTimerRef.current) clearTimeout(echoTimerRef.current)
+    }
+    prevContentRef.current = editorContent
   }, [editorContent])
 
   return { ...state, resetIdle }

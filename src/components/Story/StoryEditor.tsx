@@ -1,14 +1,54 @@
 import { useEffect, useCallback, useMemo, useState, useRef } from 'react'
-import { useEditor, EditorContent } from '@tiptap/react'
+import { useEditor, EditorContent, Node, mergeAttributes } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import CharacterCount from '@tiptap/extension-character-count'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useStoryStore } from '../../stores/story-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { IconBookOpen } from '../Icons'
 import { BookViewerModal } from '../Journal/BookViewer'
-import type { BookPanel, BookChapter, JournalBook, VisualStyleGuide } from '../../types'
+import { StoryboardPanel } from './StoryboardPanel'
+import { ScreenplayView } from './ScreenplayView'
+import { DOMSerializer } from '@tiptap/pm/model'
+import type { Slot, BookPanel, BookChapter, JournalBook, VisualStyleGuide } from '../../types'
+
+// ─── Custom Tiptap node: slot divider ────────────────────
+
+const SlotDivider = Node.create({
+  name: 'slotDivider',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: false,
+
+  parseHTML() {
+    return [{ tag: 'hr[data-slot-divider]' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['hr', mergeAttributes(HTMLAttributes, { 'data-slot-divider': '', class: 'slot-divider' })]
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Backspace: ({ editor }) => {
+        const { $anchor } = editor.state.selection
+        const posBefore = $anchor.before()
+        if (posBefore >= 1) {
+          const nodeBefore = editor.state.doc.resolve(posBefore).nodeBefore
+          if (nodeBefore?.type.name === 'slotDivider') {
+            editor.commands.deleteRange({ from: posBefore - 1, to: posBefore })
+            return true
+          }
+        }
+        return false
+      },
+    }
+  },
+})
+
+// ─── Helpers ──────────────────────────────────────────────
 
 interface GenProgress {
   phase: 'mood' | 'plan' | 'illustrate' | 'assemble'
@@ -27,9 +67,9 @@ const PHASE_LABELS: Record<string, string> = {
 }
 
 const PHASE_MESSAGES: Record<string, string[]> = {
-  mood: ['AI 正在阅读你的灵魂...', '感知每一章的情绪暗流...', '捕捉文字间的温度...'],
-  plan: ['构思视觉风格指南...', '为每一章编排分镜脚本...', '寻找最合适的色调与字体...'],
-  illustrate: ['水墨正在晕染...', '画笔落下第一笔...', '光影在纸上成形...'],
+  mood: ['AI 正在阅读你的灵魂...', '感知每一章的情绪暗流...'],
+  plan: ['构思视觉风格指南...', '为每一章编排分镜脚本...'],
+  illustrate: ['水墨正在晕染...', '画笔落下第一笔...'],
   assemble: ['装订中...', '最后的润色...'],
 }
 
@@ -48,28 +88,67 @@ function countWords(text: string): number {
 
 function parseJSON(text: string): any {
   const cleaned = text.replace(/```json?\n?/g, '').replace(/```/g, '').trim()
-  const match = cleaned.match(/[\[{][\s\S]*[\]}]/)
-  if (!match) throw new Error(`No JSON found in AI response: ${cleaned.slice(0, 200)}`)
-  return JSON.parse(match[0])
+  try { return JSON.parse(cleaned) } catch { return {} }
 }
+
+const DIVIDER_MARKER = '<!-- SLOT_DIVIDER -->'
+
+function slotsToHtml(slots: Slot[]): string {
+  return slots.map((s) => s.rawContentHtml || `<p>${s.rawContent}</p>`).join(`<hr data-slot-divider>`)
+}
+
+function htmlToSlotContents(editor: any): { text: string; html: string }[] {
+  const doc = editor.state.doc
+  const result: { text: string; html: string }[] = []
+  let currentNodes: any[] = []
+
+  doc.forEach((node: any) => {
+    if (node.type.name === 'slotDivider') {
+      result.push(flushNodes(editor, currentNodes))
+      currentNodes = []
+    } else {
+      currentNodes.push(node)
+    }
+  })
+  result.push(flushNodes(editor, currentNodes))
+  return result
+}
+
+function flushNodes(editor: any, nodes: any[]): { text: string; html: string } {
+  if (nodes.length === 0) return { text: '', html: '' }
+  const { schema } = editor.state
+  const doc = schema.topNodeType.create(null, nodes)
+  const div = document.createElement('div')
+  const serializer = DOMSerializer.fromSchema(schema)
+  const fragment = serializer.serializeFragment(doc.content)
+  div.appendChild(fragment)
+  return { text: doc.textContent, html: div.innerHTML }
+}
+
+// ─── Main Component ────────────────────────────────────
 
 export function StoryEditor() {
   const {
-    activeStoryId, stories, chapters, activeChapterId,
+    activeStoryId, stories, chapters, activeChapterId, slots,
     setActiveStory, setActiveChapter, createChapter, updateChapter, deleteChapter,
-    updateStory,
+    updateStory, loadSlots, loadAllSlotsForStory, createSlot, updateSlot,
   } = useStoryStore((s) => s)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const story = useMemo(() => stories.find((s) => s.id === activeStoryId), [stories, activeStoryId])
   const activeChap = useMemo(() => chapters.find((c) => c.id === activeChapterId), [chapters, activeChapterId])
+  const sortedSlots = useMemo(() => [...slots].filter((s) => s.chapterId === activeChapterId).sort((a, b) => a.orderIndex - b.orderIndex), [slots, activeChapterId])
 
   const [localTitle, setLocalTitle] = useState('')
   const [localStoryTitle, setLocalStoryTitle] = useState('')
   const [localDesc, setLocalDesc] = useState('')
   const isComposingRef = useRef(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const slotsRef = useRef<Slot[]>([])
+  const isLoadingContent = useRef(false)
+
+  useEffect(() => { slotsRef.current = sortedSlots }, [sortedSlots])
 
   useEffect(() => {
     if (!isComposingRef.current) setLocalTitle(activeChap?.title ?? '')
@@ -80,39 +159,97 @@ export function StoryEditor() {
     setLocalDesc(story?.description ?? '')
   }, [story?.id])
 
+  // Load slots when chapter changes
+  useEffect(() => {
+    if (activeChapterId) loadSlots(activeChapterId)
+  }, [activeChapterId, loadSlots])
+
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
-      Placeholder.configure({ placeholder: '开始书写这一章...' }),
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false }),
+      Placeholder.configure({ placeholder: '开始书写这一章... (⌘+Enter 插入场景分隔线)' }),
       CharacterCount,
+      SlotDivider,
     ],
     editorProps: {
       attributes: { class: 'prose prose-invert max-w-none outline-none min-h-[300px] px-2 py-3' },
     },
     onUpdate: ({ editor: ed }) => {
-      if (!activeChapterId) return
+      if (!activeChapterId || isLoadingContent.current) return
       clearTimeout(saveTimerRef.current)
       saveTimerRef.current = setTimeout(() => {
-        updateChapter({ id: activeChapterId, content: ed.getText(), contentHtml: ed.getHTML() })
-      }, 800)
+        saveEditorToSlots(ed)
+      }, 1000)
     },
   })
 
+  // Add keyboard shortcut for Cmd+Enter to insert slot divider
   useEffect(() => {
-    if (editor && activeChap) {
-      const cur = editor.getHTML()
-      if (cur !== activeChap.contentHtml && activeChap.contentHtml) {
-        editor.commands.setContent(activeChap.contentHtml, { emitUpdate: false })
-      } else if (!activeChap.contentHtml && cur !== '<p></p>') {
-        editor.commands.setContent('', { emitUpdate: false })
+    if (!editor) return
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault()
+        editor.chain().focus().insertContent({ type: 'slotDivider' }).createParagraphNear().run()
       }
     }
-  }, [editor, activeChapterId])
+    const el = editor.view.dom
+    el.addEventListener('keydown', handler)
+    return () => el.removeEventListener('keydown', handler)
+  }, [editor])
+
+  const saveEditorToSlots = useCallback(async (ed: any) => {
+    if (!activeChapterId || !activeStoryId) return
+    const contents = htmlToSlotContents(ed)
+    const currentSlots = slotsRef.current
+
+    for (let i = 0; i < contents.length; i++) {
+      if (i < currentSlots.length) {
+        const s = currentSlots[i]
+        if (s.rawContent !== contents[i].text || s.rawContentHtml !== contents[i].html) {
+          await updateSlot({ id: s.id, rawContent: contents[i].text, rawContentHtml: contents[i].html })
+        }
+      } else {
+        await createSlot({
+          chapterId: activeChapterId,
+          storyId: activeStoryId,
+          rawContent: contents[i].text,
+          rawContentHtml: contents[i].html,
+          orderIndex: i,
+        })
+      }
+    }
+
+    if (contents.length < currentSlots.length) {
+      for (let i = contents.length; i < currentSlots.length; i++) {
+        await window.api.slots.delete(currentSlots[i].id)
+      }
+    }
+
+    await loadSlots(activeChapterId)
+  }, [activeChapterId, activeStoryId, updateSlot, createSlot, loadSlots])
+
+  // Load editor content from slots
+  useEffect(() => {
+    if (!editor || !activeChapterId) return
+    isLoadingContent.current = true
+
+    if (sortedSlots.length > 0) {
+      const html = slotsToHtml(sortedSlots)
+      editor.commands.setContent(html, { emitUpdate: false })
+    } else if (activeChap?.content) {
+      editor.commands.setContent(activeChap.contentHtml || `<p>${activeChap.content}</p>`, { emitUpdate: false })
+    } else {
+      editor.commands.setContent('', { emitUpdate: false })
+    }
+
+    setTimeout(() => { isLoadingContent.current = false }, 100)
+  }, [editor, activeChapterId, sortedSlots.length > 0 ? sortedSlots.map((s) => s.id).join(',') : ''])
 
   const handleNewChapter = useCallback(async () => {
     if (!activeStoryId) return
-    await createChapter({ storyId: activeStoryId })
-  }, [activeStoryId, createChapter])
+    const ch = await createChapter({ storyId: activeStoryId })
+    await createSlot({ chapterId: ch.id, storyId: activeStoryId, rawContent: '', rawContentHtml: '' })
+  }, [activeStoryId, createChapter, createSlot])
 
   const handleDeleteChapter = useCallback((e: React.MouseEvent, id: string) => {
     e.stopPropagation()
@@ -140,12 +277,16 @@ export function StoryEditor() {
     }
   }, [activeStoryId, localStoryTitle, localDesc, story, updateStory])
 
+  // ─── Book generation (kept for backward compat) ──────
+
   const settings = useSettingsStore((s) => s.settings)
   const [bookData, setBookData] = useState<JournalBook | null>(null)
   const [showBookViewer, setShowBookViewer] = useState(false)
   const [bookError, setBookError] = useState<string | null>(null)
   const [genProgress, setGenProgress] = useState<GenProgress | null>(null)
   const cancelRef = useRef(false)
+  const [showStoryboard, setShowStoryboard] = useState(false)
+  const [showScreenplay, setShowScreenplay] = useState(false)
 
   useEffect(() => {
     if (story?.bookData && (story.bookData as any).chapters) {
@@ -164,18 +305,28 @@ export function StoryEditor() {
 
     try {
       const config = settings.aiProvider
-      const apiKey = config.apiKey || ''
+      // Use storyboard data from slots if available
+      const allSlots = await window.api.slots.getAll(activeStoryId, true) as Slot[]
+      const hasStoryboard = allSlots.some((s) => s.storyboardData?.confirmed)
 
-      // ── Phase 1: Mood X-Ray ──
+      // Phase 1: Mood
       const moodResults = await Promise.all(
-        chapters.map((ch) => window.api.ai.analyzeMood(ch.content || '无内容', config))
+        chapters.map((ch) => {
+          const chSlots = allSlots.filter((s) => s.chapterId === ch.id)
+          const text = chSlots.length > 0 ? chSlots.map((s) => s.rawContent).join('\n') : ch.content || '无内容'
+          return window.api.ai.analyzeMood(text, config)
+        })
       )
       const reflectResults = await Promise.all(
-        chapters.map((ch) => window.api.ai.reflect(ch.content || '无内容', config))
+        chapters.map((ch) => {
+          const chSlots = allSlots.filter((s) => s.chapterId === ch.id)
+          const text = chSlots.length > 0 ? chSlots.map((s) => s.rawContent).join('\n') : ch.content || '无内容'
+          return window.api.ai.reflect(text, config)
+        })
       )
       if (cancelRef.current) return
 
-      // ── Phase 2: Director's Plan ──
+      // Phase 2: Plan
       progress.phase = 'plan'
       progress.message = pickMsg('plan')
       setGenProgress({ ...progress })
@@ -190,49 +341,23 @@ export function StoryEditor() {
       const styleResp = await window.api.ai.chat([{
         role: 'user',
         content: `You are a cinematic art director. Based on this multi-chapter story, create a visual style guide.
-
 Story title: "${story?.title || '无题'}"
 Chapters: ${JSON.stringify(chapterSummaries)}
-
 Return ONLY valid JSON:
-{"artStyle":"describe the illustration style in English, e.g. ink wash with sepia","colorPalette":["#hex1","#hex2","#hex3"],"illustrationMood":"English mood description","bookTitle":"Chinese book title","subtitle":"Chinese subtitle or null"}`,
+{"artStyle":"illustration style in English","colorPalette":["#hex1","#hex2","#hex3"],"illustrationMood":"English mood","bookTitle":"Chinese title","subtitle":"Chinese subtitle or null"}`,
       }], config, { maxTokens: 500, temperature: 0.7 })
       if (cancelRef.current) return
 
       const styleParsed = parseJSON(styleResp)
       const styleGuide: VisualStyleGuide = {
         artStyle: styleParsed.artStyle || 'ink wash with sepia undertones',
-        colorPalette: styleParsed.colorPalette || ['#2a1f14', '#c4a35a', '#1a1410'],
+        colorPalette: styleParsed.colorPalette || ['#f5f0e8', '#c4a35a', '#1a1410'],
         illustrationMood: styleParsed.illustrationMood || 'cinematic, melancholic',
       }
       const bookTitle = styleParsed.bookTitle || story?.title || '无题'
       const bookSubtitle = styleParsed.subtitle || null
 
-      // Phase 2b: storyboard per chapter — split long content into segments first
-      progress.message = '为每一章编排分镜脚本...'
-      setGenProgress({ ...progress })
-
-      function splitIntoParagraphs(text: string): string[] {
-        return text.split(/\n{2,}|\r\n{2,}/).map((p) => p.trim()).filter((p) => p.length > 0)
-      }
-
-      function groupParagraphsIntoSegments(paragraphs: string[], maxChars: number = 2500): string[][] {
-        const segments: string[][] = []
-        let current: string[] = []
-        let len = 0
-        for (const p of paragraphs) {
-          if (len + p.length > maxChars && current.length > 0) {
-            segments.push(current)
-            current = []
-            len = 0
-          }
-          current.push(p)
-          len += p.length
-        }
-        if (current.length > 0) segments.push(current)
-        return segments
-      }
-
+      // Build panels from storyboard data or AI
       const chapterPlans: any[] = []
       for (let i = 0; i < chapters.length; i++) {
         if (cancelRef.current) return
@@ -240,64 +365,39 @@ Return ONLY valid JSON:
         setGenProgress({ ...progress })
 
         const ch = chapters[i]
-        const mood = moodResults[i]
-        const fullText = ch.content || '无内容'
-        const paragraphs = splitIntoParagraphs(fullText)
-        const segments = groupParagraphsIntoSegments(paragraphs)
+        const chSlots = allSlots.filter((s) => s.chapterId === ch.id).sort((a, b) => a.orderIndex - b.orderIndex)
+        const confirmedSlots = chSlots.filter((s) => s.storyboardData?.confirmed)
 
-        const allPanels: any[] = []
-        let chapterMeta: any = {}
-
-        for (let s = 0; s < segments.length; s++) {
-          if (cancelRef.current) return
-          progress.detail = `第 ${i + 1}/${chapters.length} 章 · 段${s + 1}/${segments.length}`
-          setGenProgress({ ...progress })
-
-          const segText = segments[s].join('\n\n')
-          const isFirst = s === 0
-          const panelCount = Math.max(1, Math.min(4, Math.ceil(segments[s].length / 1)))
-
-          const prompt = isFirst
-            ? `You are a storyboard artist. Break this text into ${panelCount}-${panelCount + 2} panels (分镜). EVERY paragraph must appear in exactly one panel — do NOT skip or summarize. Each panel's "content" must contain the FULL original text from those paragraphs verbatim in Chinese.
-
-Chapter "${ch.title || '无题'}" segment ${s + 1}/${segments.length}:
-"""
-${segText}
-"""
-Mood: ${mood.tags.join(', ')} (score ${mood.score})
+        if (confirmedSlots.length > 0) {
+          const panels = confirmedSlots.map((s) => ({
+            content: s.rawContent,
+            illustrationPrompt: s.storyboardData!.visualDescription,
+            marginDoodle: null,
+          }))
+          chapterPlans.push({
+            fontStyle: 'serif',
+            bgTint: '#f5f0e8',
+            musicSuggestion: confirmedSlots[0]?.storyboardData?.musicCue || 'ambient',
+            panels,
+          })
+        } else {
+          const fullText = chSlots.length > 0 ? chSlots.map((s) => s.rawContent).join('\n\n') : ch.content || ''
+          const resp = await window.api.ai.chat([{
+            role: 'user',
+            content: `You are a storyboard artist. Split this text into 2-6 panels. Each panel's "content" must contain FULL original text.
+Chapter "${ch.title || '无题'}": "${fullText.slice(0, 6000)}"
+Mood: ${moodResults[i].tags.join(', ')}
 Art style: ${styleGuide.artStyle}
-
 Return ONLY valid JSON:
-{"fontStyle":"handwritten|serif|typewriter","bgTint":"#hex warm muted color","musicSuggestion":"ambient|folk|classical|jazz|cinematic","panels":[{"content":"FULL original paragraph text in Chinese - DO NOT abbreviate","illustrationPrompt":"detailed scene description in English for DALL-E","marginDoodle":"short doodle description or null"}]}`
-            : `You are a storyboard artist. Break this text into panels (分镜). EVERY paragraph must appear in exactly one panel. Each panel's "content" must contain the FULL original text verbatim in Chinese.
-
-Chapter "${ch.title || '无题'}" segment ${s + 1}/${segments.length}:
-"""
-${segText}
-"""
-Mood: ${mood.tags.join(', ')}
-Art style: ${styleGuide.artStyle}
-
-Return ONLY valid JSON:
-{"panels":[{"content":"FULL original paragraph text - DO NOT abbreviate","illustrationPrompt":"scene description in English for DALL-E","marginDoodle":"short doodle or null"}]}`
-
-          const resp = await window.api.ai.chat([{ role: 'user', content: prompt }], config, { maxTokens: 4000, temperature: 0.6 })
-          const parsed = parseJSON(resp)
-          if (isFirst) chapterMeta = parsed
-          if (parsed.panels) allPanels.push(...parsed.panels)
+{"fontStyle":"handwritten|serif|typewriter","bgTint":"#hex warm muted","musicSuggestion":"ambient|folk|classical|jazz|cinematic","panels":[{"content":"full text","illustrationPrompt":"scene in English","marginDoodle":"or null"}]}`,
+          }], config, { maxTokens: 4000, temperature: 0.6 })
+          chapterPlans.push(parseJSON(resp))
         }
-
-        chapterPlans.push({
-          fontStyle: chapterMeta.fontStyle || 'serif',
-          bgTint: chapterMeta.bgTint || styleGuide.colorPalette[0] || '#f5f0e8',
-          musicSuggestion: chapterMeta.musicSuggestion || 'ambient',
-          panels: allPanels,
-        })
       }
       if (cancelRef.current) return
 
-      // Count total panels
-      let totalPanels = 1 // cover
+      // Phase 3: Illustrate
+      let totalPanels = 1
       for (const cp of chapterPlans) totalPanels += (cp.panels?.length || 0)
       progress.phase = 'illustrate'
       progress.message = pickMsg('illustrate')
@@ -305,28 +405,20 @@ Return ONLY valid JSON:
       progress.donePanels = 0
       setGenProgress({ ...progress })
 
-      // ── Phase 3: Illustration ──
       async function genImage(prompt: string, mood: string): Promise<string | null> {
         try {
           const fullPrompt = `${prompt}. Style: ${styleGuide.artStyle}. No text, no words, no letters.`
-          const result = await window.api.ai.generateImage(fullPrompt, mood, apiKey)
-          if (result.localPath) {
-            return await window.api.media.read(result.localPath)
-          }
+          const result = await window.api.ai.generateImage(fullPrompt, mood, config)
+          if (result.localPath) return await window.api.media.read(result.localPath)
           return result.url || null
         } catch { return null }
       }
 
-      // Cover illustration
-      const coverIllustration = await genImage(
-        `Book cover illustration. ${styleGuide.illustrationMood}. Theme: ${bookTitle}`,
-        'cover'
-      )
+      const coverIllustration = await genImage(`Book cover. ${styleGuide.illustrationMood}. Theme: ${bookTitle}`, 'cover')
       progress.donePanels = 1
       if (coverIllustration) progress.thumbnails.push(coverIllustration)
       setGenProgress({ ...progress })
 
-      // Panel illustrations — sequential per chapter to control rate limits
       const bookChapters: BookChapter[] = []
       for (let i = 0; i < chapters.length; i++) {
         if (cancelRef.current) return
@@ -341,10 +433,9 @@ Return ONLY valid JSON:
           if (cancelRef.current) return
           const rp = rawPanels[j]
           progress.detail = `第${i + 1}章 分镜${j + 1}/${rawPanels.length}`
-          progress.message = `水墨正在晕染...`
           setGenProgress({ ...progress })
 
-          const illustration = await genImage(rp.illustrationPrompt || '', mood.tags[0] || '情绪')
+          const illustration = await genImage(rp.illustrationPrompt || '', mood.tags[0] || 'mood')
           progress.donePanels++
           if (illustration) progress.thumbnails.push(illustration)
           setGenProgress({ ...progress })
@@ -357,8 +448,6 @@ Return ONLY valid JSON:
             marginDoodle: rp.marginDoodle || null,
           })
         }
-
-        const reflection = reflect.questions?.length > 0 ? reflect.questions[0] : null
 
         const rawTint = plan.bgTint || '#f5f0e8'
         const bgTint = rawTint.match(/^#[0-3]/) ? '#f5f0e8' : rawTint
@@ -374,11 +463,11 @@ Return ONLY valid JSON:
           musicSuggestion: plan.musicSuggestion || 'ambient',
           fontStyle: plan.fontStyle || 'serif',
           bgTint,
-          reflection,
+          reflection: reflect.questions?.length > 0 ? reflect.questions[0] : null,
         })
       }
 
-      // ── Phase 4: Assemble ──
+      // Phase 4: Assemble
       progress.phase = 'assemble'
       progress.message = pickMsg('assemble')
       setGenProgress({ ...progress })
@@ -408,10 +497,16 @@ Return ONLY valid JSON:
 
   if (!activeStoryId || !story) return null
 
+  const slotCount = sortedSlots.length
+  const hasAnyStoryboard = sortedSlots.some((s) => s.storyboardData)
+
   return (
     <div className="h-full flex relative">
       {showBookViewer && bookData && (
         <BookViewerModal book={bookData} onClose={() => setShowBookViewer(false)} />
+      )}
+      {showScreenplay && (
+        <ScreenplayView story={story} chapters={chapters} onClose={() => setShowScreenplay(false)} />
       )}
 
       {/* Chapter sidebar */}
@@ -446,11 +541,31 @@ Return ONLY valid JSON:
             className="w-full py-1.5 text-xs text-accent bg-accent/8 rounded-lg hover:bg-accent/15 transition-colors cursor-pointer">
             + 新章节
           </button>
+
           {chapters.length > 0 && (
             <>
               <button
+                onClick={() => setShowStoryboard((v) => !v)}
+                className={`w-full py-1.5 text-xs rounded-lg transition-all cursor-pointer border border-border/20
+                  ${showStoryboard ? 'bg-accent/15 text-accent border-accent/20' : 'bg-bg-tertiary/50 text-text-secondary hover:text-accent hover:bg-accent/8 hover:border-accent/15'}`}
+                style={{ fontFamily: 'var(--font-writing)' }}
+              >
+                {showStoryboard ? '关闭分镜面板' : '分镜解析'}
+              </button>
+
+              <button
+                onClick={() => { loadAllSlotsForStory(activeStoryId!); setShowScreenplay(true) }}
+                className="w-full py-1.5 text-xs rounded-lg transition-all cursor-pointer
+                           bg-bg-tertiary/50 text-text-secondary hover:text-accent hover:bg-accent/8
+                           border border-border/20 hover:border-accent/15"
+                style={{ fontFamily: 'var(--font-writing)' }}
+              >
+                剧本大纲
+              </button>
+
+              <button
                 onClick={bookData ? () => setShowBookViewer(true) : generateBook}
-                disabled={!!genProgress || chapters.every((c) => !c.content.trim())}
+                disabled={!!genProgress}
                 className="w-full py-1.5 text-xs rounded-lg transition-all cursor-pointer
                            bg-bg-tertiary/50 text-text-secondary hover:text-accent hover:bg-accent/8
                            disabled:opacity-30 disabled:cursor-not-allowed border border-border/20 hover:border-accent/15"
@@ -501,9 +616,31 @@ Return ONLY valid JSON:
             </div>
           ))}
         </div>
+
+        {/* Pipeline state indicator */}
+        <div className="px-3 py-2 border-t border-border/30">
+          <div className="flex items-center gap-1">
+            {(['draft', 'storyboarding', 'screenplay', 'complete'] as const).map((phase) => (
+              <div
+                key={phase}
+                className={`flex-1 h-1 rounded-full transition-all ${
+                  story.pipelineState === phase ? 'bg-accent' :
+                  (['draft', 'storyboarding', 'screenplay', 'complete'].indexOf(phase) <
+                   ['draft', 'storyboarding', 'screenplay', 'complete'].indexOf(story.pipelineState))
+                    ? 'bg-accent/30' : 'bg-bg-tertiary/50'
+                }`}
+              />
+            ))}
+          </div>
+          <p className="text-[9px] text-text-muted/40 mt-1 text-center">
+            {story.pipelineState === 'draft' ? '草稿' :
+             story.pipelineState === 'storyboarding' ? '分镜中' :
+             story.pipelineState === 'screenplay' ? '剧本中' : '完成'}
+          </p>
+        </div>
       </div>
 
-      {/* Main area */}
+      {/* Main editor area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {genProgress ? (
           <GenerationPanel progress={genProgress} onCancel={cancelGeneration} />
@@ -530,7 +667,10 @@ Return ONLY valid JSON:
             </div>
             <div className="px-8 py-2 border-t border-border/20 flex justify-between text-xs text-text-muted/40">
               <span>{countWords(editor?.getText() ?? '')} 字</span>
-              <span>第 {chapters.indexOf(activeChap) + 1} / {chapters.length} 章</span>
+              <span>
+                {slotCount} 个场景 · 第 {chapters.indexOf(activeChap) + 1}/{chapters.length} 章
+                {hasAnyStoryboard && <span className="ml-2 text-accent/40">已有分镜</span>}
+              </span>
             </div>
           </>
         ) : (
@@ -544,6 +684,16 @@ Return ONLY valid JSON:
           </div>
         )}
       </div>
+
+      {/* Storyboard panel (right sidebar) */}
+      {showStoryboard && activeChapterId && (
+        <StoryboardPanel
+          slots={sortedSlots}
+          chapter={activeChap!}
+          story={story}
+          onClose={() => setShowStoryboard(false)}
+        />
+      )}
     </div>
   )
 }
@@ -555,7 +705,6 @@ function GenerationPanel({ progress, onCancel }: { progress: GenProgress; onCanc
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-8">
       <div className="max-w-lg w-full space-y-8">
-        {/* Phase steps */}
         <div className="flex items-center justify-between gap-2">
           {phases.map((p, i) => (
             <div key={p} className="flex items-center gap-2 flex-1">
@@ -574,7 +723,6 @@ function GenerationPanel({ progress, onCancel }: { progress: GenProgress; onCanc
           ))}
         </div>
 
-        {/* Message */}
         <div className="text-center space-y-2">
           <motion.p
             key={progress.message}
@@ -585,17 +733,13 @@ function GenerationPanel({ progress, onCancel }: { progress: GenProgress; onCanc
           >
             {progress.message}
           </motion.p>
-          {progress.detail && (
-            <p className="text-text-muted/40 text-xs">{progress.detail}</p>
-          )}
+          {progress.detail && <p className="text-text-muted/40 text-xs">{progress.detail}</p>}
         </div>
 
-        {/* Progress bar for illustration phase */}
         {progress.phase === 'illustrate' && progress.totalPanels > 0 && (
           <div className="space-y-1">
             <div className="h-1 bg-bg-tertiary/50 rounded-full overflow-hidden">
-              <motion.div
-                className="h-full bg-accent/60 rounded-full"
+              <motion.div className="h-full bg-accent/60 rounded-full"
                 initial={{ width: 0 }}
                 animate={{ width: `${(progress.donePanels / progress.totalPanels) * 100}%` }}
                 transition={{ duration: 0.3 }}
@@ -607,14 +751,10 @@ function GenerationPanel({ progress, onCancel }: { progress: GenProgress; onCanc
           </div>
         )}
 
-        {/* Thumbnail previews */}
         {progress.thumbnails.length > 0 && (
           <div className="flex flex-wrap gap-2 justify-center">
             {progress.thumbnails.slice(-6).map((thumb, i) => (
-              <motion.img
-                key={i}
-                src={thumb}
-                alt=""
+              <motion.img key={i} src={thumb} alt=""
                 className="w-16 h-16 rounded-lg object-cover opacity-70"
                 style={{ filter: 'sepia(0.2) saturate(0.8)' }}
                 initial={{ opacity: 0, scale: 0.8 }}
@@ -624,21 +764,16 @@ function GenerationPanel({ progress, onCancel }: { progress: GenProgress; onCanc
           </div>
         )}
 
-        {/* Pulsing indicator */}
         <div className="flex justify-center">
-          <motion.div
-            className="w-2 h-2 rounded-full bg-accent/40"
+          <motion.div className="w-2 h-2 rounded-full bg-accent/40"
             animate={{ scale: [1, 1.5, 1], opacity: [0.4, 0.8, 0.4] }}
             transition={{ duration: 2, repeat: Infinity }}
           />
         </div>
 
-        {/* Cancel */}
         <div className="text-center">
-          <button
-            onClick={onCancel}
-            className="text-xs text-text-muted/40 hover:text-red-400/60 transition-colors cursor-pointer"
-          >
+          <button onClick={onCancel}
+            className="text-xs text-text-muted/40 hover:text-red-400/60 transition-colors cursor-pointer">
             取消生成
           </button>
         </div>

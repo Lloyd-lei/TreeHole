@@ -254,3 +254,27 @@ html, body { overflow: hidden; }
 .warm-glow {
   animation: warmGlow 4s ease-in-out infinite;
 }
+
+/* Slot divider in Tiptap editor */
+hr.slot-divider {
+  border: none;
+  height: 2px;
+  margin: 1.5rem 0;
+  background: linear-gradient(90deg, transparent, var(--color-accent, #c4a35a) 20%, var(--color-accent, #c4a35a) 80%, transparent);
+  opacity: 0.25;
+  position: relative;
+  cursor: default;
+}
+hr.slot-divider::after {
+  content: '场景';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--color-bg-primary, #1a1410);
+  padding: 0 0.75rem;
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  color: var(--color-text-muted, #999);
+  opacity: 0.4;
+}

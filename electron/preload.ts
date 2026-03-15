@@ -24,14 +24,18 @@ const api = {
       ipcRenderer.invoke(IPC.AI_MOOD, content, config),
     chat: (messages: any[], config: any, options?: { maxTokens?: number; temperature?: number }) =>
       ipcRenderer.invoke(IPC.AI_CHAT, messages, config, options),
-    transcribe: (audioBuffer: ArrayBuffer, apiKey: string) =>
-      ipcRenderer.invoke(IPC.AI_TRANSCRIBE, audioBuffer, apiKey),
-    tts: (text: string, apiKey: string, voice?: string) =>
-      ipcRenderer.invoke(IPC.AI_TTS, text, apiKey, voice),
-    generateImage: (content: string, mood: string, apiKey: string) =>
-      ipcRenderer.invoke(IPC.AI_GENERATE_IMAGE, content, mood, apiKey),
-    describeImage: (imagePath: string, apiKey: string) =>
-      ipcRenderer.invoke(IPC.AI_DESCRIBE_IMAGE, imagePath, apiKey),
+    transcribe: (audioBuffer: ArrayBuffer, config: any) =>
+      ipcRenderer.invoke(IPC.AI_TRANSCRIBE, audioBuffer, config),
+    tts: (text: string, config: any, voice?: string) =>
+      ipcRenderer.invoke(IPC.AI_TTS, text, config, voice),
+    generateImage: (content: string, mood: string, config: any) =>
+      ipcRenderer.invoke(IPC.AI_GENERATE_IMAGE, content, mood, config),
+    describeImage: (imagePath: string, config: any) =>
+      ipcRenderer.invoke(IPC.AI_DESCRIBE_IMAGE, imagePath, config),
+    testConnection: (config: any) =>
+      ipcRenderer.invoke(IPC.AI_TEST, config),
+    hasEnvKey: () =>
+      ipcRenderer.invoke(IPC.AI_HAS_ENV_KEY),
   },
 
   achievements: {
@@ -71,6 +75,17 @@ const api = {
     delete: (id: string) => ipcRenderer.invoke(IPC.CHAPTER_DELETE, id),
     reorder: (storyId: string, orderedIds: string[]) =>
       ipcRenderer.invoke(IPC.CHAPTER_REORDER, storyId, orderedIds),
+  },
+
+  slots: {
+    create: (input: any) => ipcRenderer.invoke(IPC.SLOT_CREATE, input),
+    get: (id: string) => ipcRenderer.invoke(IPC.SLOT_GET, id),
+    getAll: (chapterIdOrStoryId: string, byStory?: boolean) =>
+      ipcRenderer.invoke(IPC.SLOT_GET_ALL, chapterIdOrStoryId, byStory),
+    update: (input: any) => ipcRenderer.invoke(IPC.SLOT_UPDATE, input),
+    delete: (id: string) => ipcRenderer.invoke(IPC.SLOT_DELETE, id),
+    reorder: (chapterId: string, orderedIds: string[]) =>
+      ipcRenderer.invoke(IPC.SLOT_REORDER, chapterId, orderedIds),
   },
 
   balloon: {

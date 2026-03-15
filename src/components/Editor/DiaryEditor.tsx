@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useDiaryStore } from '../../stores/diary-store'
 import { useAutoSave } from '../../hooks/useAutoSave'
 import { useEasterEggs } from '../../hooks/useEasterEggs'
+import { useTypingSparks, SparkLayer } from '../EasterEggs/TypingSparks'
 import { JournalCard } from '../Journal/JournalCard'
 import type { Achievement } from '../../types'
 
@@ -106,6 +107,8 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
   }, [activeEntryId, entries.length])
 
   const [showJournal, setShowJournal] = useState(false)
+  const editorAreaRef = useRef<HTMLDivElement>(null)
+  const sparks = useTypingSparks(editorAreaRef)
 
   return (
     <div className="h-full flex relative">
@@ -140,8 +143,9 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
         </div>
 
         {/* Editor */}
-        <div className="flex-1 overflow-y-auto px-12 py-4" style={{ fontFamily: 'var(--font-writing)' }}>
+        <div ref={editorAreaRef} className="flex-1 overflow-y-auto px-12 py-4 relative" style={{ fontFamily: 'var(--font-writing)' }}>
           <EditorContent editor={editor} />
+          <SparkLayer sparks={sparks} />
         </div>
 
         {/* Bottom bar */}
@@ -194,6 +198,23 @@ export function DiaryEditor({ onAchievementCheck }: DiaryEditorProps) {
               </p>
               <JournalCard />
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Easter Egg: Tree hole echo */}
+      <AnimatePresence>
+        {easterEggs.echoText && (
+          <motion.div
+            className="absolute bottom-32 left-1/2 -translate-x-1/2 pointer-events-none max-w-sm text-center"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 0.2, y: 0 }}
+            exit={{ opacity: 0, y: -5 }}
+            transition={{ duration: 1.5 }}
+          >
+            <p className="text-text-muted/30 text-sm italic" style={{ fontFamily: 'var(--font-writing)' }}>
+              ...{easterEggs.echoText}...
+            </p>
           </motion.div>
         )}
       </AnimatePresence>

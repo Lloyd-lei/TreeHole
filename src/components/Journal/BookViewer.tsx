@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { JournalBook, BookChapter, BookPanel } from '../../types'
+import { useSettingsStore } from '../../stores/settings-store'
 
 interface BookViewerModalProps {
   book: JournalBook
@@ -52,6 +53,7 @@ function createPageTurnSound(): () => void {
 }
 
 export function BookViewerModal({ book, onClose }: BookViewerModalProps) {
+  const aiConfig = useSettingsStore((s) => s.settings.aiProvider)
   const pageTurn = useMemo(createPageTurnSound, [])
 
   const virtualPages = useMemo<VPage[]>(() => {
@@ -175,8 +177,7 @@ export function BookViewerModal({ book, onClose }: BookViewerModalProps) {
       if (!text.trim()) continue
 
       try {
-        const apiKey = '' // will use env fallback
-        const filePath = await window.api.ai.tts(text, apiKey, book.narratorVoice || 'nova')
+        const filePath = await window.api.ai.tts(text, aiConfig, book.narratorVoice || 'nova')
         if (!narrateRef.current) break
         const dataUrl = await window.api.media.read(filePath)
         if (!narrateRef.current) break

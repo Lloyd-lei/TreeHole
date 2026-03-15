@@ -154,6 +154,28 @@ describe('ImageGenService — image description (vision)', () => {
   })
 })
 
+// ─── Service construction with baseUrl ──────────────────────
+
+describe('Services accept baseUrl parameter', () => {
+  it('VoiceService passes baseUrl to OpenAI client', async () => {
+    const { VoiceService } = await import('../electron/services/voice')
+    const svc = new VoiceService('test-key', 'https://custom.api.com/v1')
+    expect((svc as any).client.baseURL).toBe('https://custom.api.com/v1')
+  })
+
+  it('VoiceService uses default when no baseUrl', async () => {
+    const { VoiceService } = await import('../electron/services/voice')
+    const svc = new VoiceService('test-key')
+    expect((svc as any).client.baseURL).toBeTruthy()
+  })
+
+  it('ImageGenService passes baseUrl to OpenAI client', async () => {
+    const { ImageGenService } = await import('../electron/services/image-gen')
+    const svc = new ImageGenService('test-key', 'https://custom.api.com/v1')
+    expect((svc as any).client.baseURL).toBe('https://custom.api.com/v1')
+  })
+})
+
 // ─── Export Functions ─────────────────────────────────────────
 
 describe('Export format tests', () => {

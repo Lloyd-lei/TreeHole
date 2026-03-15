@@ -16,6 +16,10 @@ import { BurnMode } from './components/Editor/BurnMode'
 import { OneBreathMode } from './components/Editor/OneBreathMode'
 import { FutureLetterPanel } from './components/EasterEggs/FutureLetter'
 import { DrunkModeWrapper } from './components/EasterEggs/DrunkMode'
+import { FounderMode } from './components/EasterEggs/FounderMode'
+import { MilestoneFireworks } from './components/EasterEggs/MilestoneFireworks'
+import { ShakeReveal } from './components/EasterEggs/ShakeReveal'
+import { useKonamiCode } from './hooks/useKonamiCode'
 import { StoryList } from './components/Story/StoryList'
 import { StoryEditor } from './components/Story/StoryEditor'
 import { useStoryStore } from './stores/story-store'
@@ -35,6 +39,12 @@ export default function App() {
   const drunkModeEnabled = useSettingsStore((s) => s.settings.drunkModeEnabled)
   const theme = useSettingsStore((s) => s.settings.theme)
   const activeStoryId = useStoryStore((s) => s.activeStoryId)
+  const konamiActive = useKonamiCode()
+  const [showFounderMode, setShowFounderMode] = useState(false)
+
+  useEffect(() => {
+    if (konamiActive) setShowFounderMode(true)
+  }, [konamiActive])
 
   useEffect(() => {
     loadEntries()
@@ -232,6 +242,15 @@ export default function App() {
             <FutureLetterPanel onClose={() => setShowFutureLetters(false)} />
           )}
         </AnimatePresence>
+
+        <AnimatePresence>
+          {showFounderMode && (
+            <FounderMode onDismiss={() => setShowFounderMode(false)} />
+          )}
+        </AnimatePresence>
+
+        <MilestoneFireworks />
+        <ShakeReveal />
       </div>
     </DrunkModeWrapper>
   )

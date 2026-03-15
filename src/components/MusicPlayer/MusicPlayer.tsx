@@ -118,13 +118,9 @@ export function MusicPlayer() {
       {/* Toggle button */}
       <motion.button
         onClick={() => setIsOpen(!isOpen)}
-        className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer
-                   border transition-all"
-        style={{
-          background: playing ? 'rgba(196, 163, 90, 0.12)' : 'rgba(26, 38, 30, 0.8)',
-          borderColor: playing ? 'rgba(196, 163, 90, 0.25)' : 'rgba(31, 46, 35, 0.5)',
-          backdropFilter: 'blur(8px)',
-        }}
+        className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer
+                   border backdrop-blur-sm transition-all
+                   ${playing ? 'bg-accent/12 border-accent/25' : 'bg-bg-secondary/80 border-border/50'}`}
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
       >
@@ -161,13 +157,8 @@ export function MusicPlayer() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="absolute bottom-12 left-0 w-72 rounded-xl border overflow-hidden"
-            style={{
-              background: 'rgba(17, 26, 21, 0.95)',
-              borderColor: 'rgba(31, 46, 35, 0.5)',
-              backdropFilter: 'blur(16px)',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
-            }}
+            className="absolute bottom-12 left-0 w-72 rounded-xl border border-border/40
+                       bg-bg-secondary/95 backdrop-blur-xl overflow-hidden shadow-2xl"
           >
             {/* Header */}
             <div className="px-4 pt-4 pb-2 flex items-center justify-between">
@@ -189,7 +180,7 @@ export function MusicPlayer() {
 
             {/* Now playing */}
             {playing && (
-              <div className="mx-4 mb-2 px-3 py-2 rounded-lg" style={{ background: 'rgba(196, 163, 90, 0.06)' }}>
+              <div className="mx-4 mb-2 px-3 py-2 rounded-lg bg-accent/6">
                 <div className="flex items-center gap-2">
                   <div className="flex gap-[2px] items-end h-2.5">
                     {[0, 1, 2].map((i) => (

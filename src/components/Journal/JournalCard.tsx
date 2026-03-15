@@ -81,7 +81,7 @@ Return ONLY valid JSON:
         const result = await window.api.ai.generateImage(
           artPrompt,
           card.mood,
-          config.apiKey || ''
+          config
         )
         card.imageUrl = result.localPath ? `file://${result.localPath}` : result.url
       } catch {
